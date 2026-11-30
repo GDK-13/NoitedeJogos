@@ -446,7 +446,7 @@ export async function claimForfeit(
     { ranking, winnerIds: [winnerUid], summary },
     room.game === "velha"
       ? { winnerId: winnerUid, draw: false }
-      : room.game === "batalha"
+      : room.game === "batalha" || room.game === "sinuca"
         ? { winnerId: winnerUid }
         : {},
   );

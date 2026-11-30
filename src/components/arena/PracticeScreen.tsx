@@ -11,6 +11,7 @@ import { AdedonhaPractice } from "./games/practice/AdedonhaPractice";
 import { BattleshipPractice } from "./games/practice/BattleshipPractice";
 import { SudokuPractice } from "./games/practice/SudokuPractice";
 import { WordSearchPractice } from "./games/practice/WordSearchPractice";
+import { SinucaPractice } from "./games/practice/SinucaPractice";
 
 export function PracticeScreen({
   gameKey,
@@ -73,6 +74,7 @@ export function PracticeScreen({
         {gameKey === "batalha" ? <BattleshipPractice /> : null}
         {gameKey === "sudoku" ? <SudokuPractice /> : null}
         {gameKey === "cacapalavras" ? <WordSearchPractice /> : null}
+      {gameKey === "sinuca" ? <SinucaPractice /> : null}
       </div>
 
       <p className="mt-4 text-center text-[11px] text-muted-foreground">

@@ -106,7 +106,7 @@ export function GameModal({
               </p>
               <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
                 <Swords size={14} className="opacity-60" />
-                {game.key === "velha" || game.key === "batalha" ? "Duelo" : "Festa"}
+                {game.maxPlayers === 2 ? "Duelo" : "Festa"}
               </p>
             </div>
           </div>

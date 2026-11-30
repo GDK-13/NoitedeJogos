@@ -1,7 +1,7 @@
-# Arena — Jogos online com amigos
+# Noite de Jogos — jogos online com amigos
 
 Site estático para jogar com a galera no celular ou no PC, feito para ser publicado no
-**GitHub Pages**. Tem sete jogos, salas com código de 6 letras, chat, moderação,
+**GitHub Pages**. Tem oito jogos, salas com código de 6 letras, chat, moderação,
 espectadores, ranking Elo e modo prática.
 
 > O GitHub Pages só entrega arquivos estáticos. Para o multiplayer em tempo real, o projeto
@@ -10,8 +10,14 @@ espectadores, ranking Elo e modo prática.
 
 ## O que tem
 
-- **7 jogos:** Jogo da Velha (1x1), Termo, Forca, Adedonha, Batalha Naval (1x1), Sudoku e
-  Caça-Palavras. Os jogos de festa aceitam de 2 a 12 jogadores.
+- **8 jogos:** Jogo da Velha (1x1), Termo, Forca, Adedonha, Batalha Naval (1x1), Sudoku,
+  Caça-Palavras e **Sinuca (1x1, 8-ball com física realista)**. Os jogos de festa aceitam
+  de 2 a 12 jogadores.
+- **Sinuca com física de verdade:** motor próprio com atrito de deslizamento/rolamento,
+  puxada (draw), acompanhar (follow), efeito lateral com throw, tabelas com restituição
+  dependente da velocidade e caçapas com bocas — a bola pode bater na boca e não cair. A
+  simulação é determinística: quem assiste vê a mesma tacada recalculada no próprio
+  navegador, sem tráfego extra no Firebase.
 - **Salas com código:** o anfitrião cria a sala, define o jogo, o número de jogadores e se
   a partida é ranqueada. O código aparece na tela e pode ser copiado como convite.
 - **Perfil:** nome e foto de perfil (upload de imagem ou avatar rápido), salvos no
@@ -208,6 +214,10 @@ Com `emulator: true`, o app conecta o Auth em `127.0.0.1:9099` e o Database em
 - **Caça-Palavras:** a mesma grade para todos. Cada palavra encontrada vale 10 e fica
   marcada com a cor de quem achou.
 - **Jogo da Velha:** três em linha. Simples e rápido, com revanche.
+- **Sinuca (8-ball):** quebra, mesa aberta até a primeira encaçapada definir lisas ou
+  listradas. Encaçapou bola do grupo, continua na mesa. Falta (branca na caçapa, bola
+  errada primeiro, nenhuma bola na tabela) dá bola na mão para o adversário. A 8 só entra
+  por último — cair antes, vitória do adversário. Na quebra, a 8 volta ao spot.
 
 ## Moderação
 
@@ -233,6 +243,7 @@ src/
     games/practice/   Modo prática de cada jogo
     games/shared/     Tabuleiros e peças reutilizáveis
   lib/arena/          Tipos, Firebase, salas, matchmaking, Elo, motores dos jogos
+  lib/arena/sinuca.ts Motor de física da sinuca (deslizamento, spin, throw, tabelas)
 public/
   firebase-config.js  Configuração pública do Firebase
   .nojekyll           Necessário para o GitHub Pages servir _next/

@@ -99,6 +99,20 @@ export const GAMES: GameMeta[] = [
     practice: true,
     modes: ["2 a 12 jogadores", "Ranqueada", "Prática"],
   },
+  {
+    key: "sinuca",
+    name: "Sinuca",
+    shortName: "Sinuca",
+    tagline: "8-ball com física de verdade",
+    description:
+      "Duelo 1x1 na mesa verde: puxe, acompanhe, dê efeito. Física realista com puxada, efeito e throw — a tacada obedece você, não o contrário.",
+    color: "#38bdf8",
+    minPlayers: 2,
+    maxPlayers: 2,
+    ranked: true,
+    practice: true,
+    modes: ["1x1 online", "Ranqueada", "Espectador", "Prática"],
+  },
 ];
 
 export const GAME_MAP = Object.fromEntries(
@@ -115,6 +129,7 @@ export const DEFAULT_ROUNDS: Record<GameKey, number> = {
   batalha: 1,
   sudoku: 1,
   cacapalavras: 1,
+  sinuca: 1,
 };
 
 export const PLAYER_RANGE: Record<GameKey, [number, number]> = {
@@ -125,6 +140,7 @@ export const PLAYER_RANGE: Record<GameKey, [number, number]> = {
   batalha: [2, 2],
   sudoku: [2, 12],
   cacapalavras: [2, 12],
+  sinuca: [2, 2],
 };
 
 export function isValidGame(value: string): value is GameKey {

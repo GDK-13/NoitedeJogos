@@ -16,11 +16,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Arena — Jogos online com amigos",
+  title: "Noite de Jogos — jogos online com amigos",
   description:
-    "Jogue Termo, Jogo da Velha, Forca, Adedonha, Batalha Naval, Sudoku e Caça-Palavras online com até 12 amigos. Salas com código, ranking competitivo e espectadores.",
+    "Jogue Sinuca, Termo, Jogo da Velha, Forca, Adedonha, Batalha Naval, Sudoku e Caça-Palavras online com até 12 amigos. Salas com código, ranking competitivo e espectadores.",
   keywords: [
     "jogos online",
+    "sinuca online",
     "termo",
     "jogo da velha",
     "forca",
@@ -30,19 +31,19 @@ export const metadata: Metadata = {
     "caça palavras",
     "multiplayer",
   ],
-  authors: [{ name: "Arena" }],
+  authors: [{ name: "Noite de Jogos" }],
   openGraph: {
-    title: "Arena — Jogos online com amigos",
+    title: "Noite de Jogos — jogos online com amigos",
     description:
-      "Sete jogos, salas com código, ranking competitivo e partidas ao vivo para assistir.",
-    siteName: "Arena",
+      "Oito jogos, salas com código, ranking competitivo e partidas ao vivo para assistir.",
+    siteName: "Noite de Jogos",
     type: "website",
     locale: "pt_BR",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Arena — Jogos online com amigos",
-    description: "Sete jogos online para jogar com até 12 amigos.",
+    title: "Noite de Jogos — jogos online com amigos",
+    description: "Oito jogos online para jogar com até 12 amigos.",
   },
 };
 

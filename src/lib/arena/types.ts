@@ -5,7 +5,8 @@ export type GameKey =
   | "adedonha"
   | "batalha"
   | "sudoku"
-  | "cacapalavras";
+  | "cacapalavras"
+  | "sinuca";
 
 export type RoomStatus = "waiting" | "playing" | "finished";
 export type PlayerRole = "host" | "mod" | "player";
@@ -219,7 +220,45 @@ export type MatchState =
   | AdedonhaMatch
   | BattleshipMatch
   | SudokuMatch
-  | WordSearchMatch;
+  | WordSearchMatch
+  | SinucaMatch;
+
+/* -------------------------------- Sinuca -------------------------------- */
+
+export interface SinucaBallState {
+  n: number; // 0 = branca, 1-15
+  x: number;
+  y: number;
+  potted: boolean;
+}
+
+export interface SinucaShotInfo {
+  by: string;
+  dx: number;
+  dy: number;
+  power: number; // 0..1
+  spinX: number; // -1..1 (efeito: direita/esquerda)
+  spinY: number; // -1..1 (acompanhar/puxada)
+  at: number;
+}
+
+export interface SinucaMatch {
+  game: "sinuca";
+  phase: "aiming" | "simulating" | "ballInHand" | "finished";
+  balls: SinucaBallState[];
+  turn: string;
+  breaker: string;
+  groups: Record<string, "lisas" | "listradas">;
+  openTable: boolean;
+  breakDone: boolean;
+  shotCount: number;
+  winnerId: string | null;
+  lastShot: SinucaShotInfo | null;
+  message: string;
+  foul: boolean;
+  pottedLast: number[];
+  startedAt: number;
+}
 
 /* ------------------------------- Profiles ------------------------------- */
 

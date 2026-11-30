@@ -33,7 +33,7 @@ export function TopBar({
             <Gamepad2 size={19} strokeWidth={2.4} />
           </span>
           <span className="flex flex-col items-start leading-none">
-            <span className="text-base font-bold tracking-tight">arena</span>
+            <span className="text-base font-bold tracking-tight">noite de jogos</span>
             <span className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.22em] text-muted-foreground">
               jogos online
             </span>
@@ -53,12 +53,6 @@ export function TopBar({
             className="rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             Jogos
-          </a>
-          <a
-            href="#como-funciona"
-            className="rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            Como funciona
           </a>
         </nav>
 

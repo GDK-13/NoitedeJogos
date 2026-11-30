@@ -6,6 +6,7 @@ import type {
   GameSettings,
   MatchState,
   RoomPlayer,
+  SinucaMatch,
   SudokuMatch,
   TermoMatch,
   VelhaMatch,
@@ -22,6 +23,7 @@ import {
   shuffle,
 } from "./words";
 import { FLEET_SIZES } from "./battleship";
+import { createRack } from "./sinuca";
 
 export const ROUND_SECONDS: Record<GameKey, number> = {
   velha: 0,
@@ -31,6 +33,7 @@ export const ROUND_SECONDS: Record<GameKey, number> = {
   batalha: 0,
   sudoku: 300,
   cacapalavras: 180,
+  sinuca: 0,
 };
 
 function orderedPlayers(players: RoomPlayer[]): RoomPlayer[] {
@@ -169,11 +172,31 @@ export function createMatch(
       };
       return match;
     }
+    case "sinuca": {
+      const match: SinucaMatch = {
+        game: "sinuca",
+        phase: "aiming",
+        balls: createRack(),
+        turn: uids[0],
+        breaker: uids[0],
+        groups: {},
+        openTable: true,
+        breakDone: false,
+        shotCount: 0,
+        winnerId: null,
+        lastShot: null,
+        message: `Quebra de ${ordered[0]?.name ?? "jogador"}. Mesa aberta — boa sorte!`,
+        foul: false,
+        pottedLast: [],
+        startedAt: now,
+      };
+      return match;
+    }
   }
 }
 
 export function maxPlayersFor(game: GameKey): number {
-  return game === "velha" || game === "batalha" ? 2 : 12;
+  return game === "velha" || game === "batalha" || game === "sinuca" ? 2 : 12;
 }
 
 export function fleetLabel(size: number): string {

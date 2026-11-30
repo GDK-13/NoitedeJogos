@@ -25,6 +25,7 @@ import type {
   MatchState,
   Room,
   RoomPlayer,
+  SinucaMatch,
   SudokuMatch,
   TermoMatch,
   VelhaMatch,
@@ -54,6 +55,7 @@ import { AdedonhaGame } from "./games/AdedonhaGame";
 import { BattleshipGame } from "./games/BattleshipGame";
 import { SudokuGame } from "./games/SudokuGame";
 import { WordSearchGame } from "./games/WordSearchGame";
+import { SinucaGame } from "./games/SinucaGame";
 import { cn } from "@/lib/utils";
 
 type MobileTab = "game" | "players" | "chat";
@@ -825,6 +827,17 @@ function GameView({
           spectator={spectator}
           updateMatch={castUpdater<WordSearchMatch>(onUpdateMatch)}
           finishRoom={castFinisher<WordSearchMatch>(onFinishRoom)}
+        />
+      );
+    case "sinuca":
+      return (
+        <SinucaGame
+          room={room}
+          match={match}
+          me={me}
+          spectator={spectator}
+          updateMatch={castUpdater<SinucaMatch>(onUpdateMatch)}
+          finishRoom={castFinisher<SinucaMatch>(onFinishRoom)}
         />
       );
     default:

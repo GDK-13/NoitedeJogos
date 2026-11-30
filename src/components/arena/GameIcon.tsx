@@ -6,6 +6,7 @@ import {
   LetterText,
   ScanSearch,
   Ship,
+  CircleDot,
   Skull,
   Sparkles,
   type LucideIcon,
@@ -20,6 +21,7 @@ export const GAME_ICONS: Record<GameKey, LucideIcon> = {
   batalha: Ship,
   sudoku: Hash,
   cacapalavras: ScanSearch,
+  sinuca: CircleDot,
 };
 
 export function GameIcon({
