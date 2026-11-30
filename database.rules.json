@@ -1,0 +1,19 @@
+{
+  "rules": {
+    ".read": true,
+    ".write": true,
+    "rooms": {
+      ".indexOn": ["updatedAt", "status", "game"]
+    },
+    "leaderboards": {
+      "$game": {
+        ".indexOn": ".value"
+      }
+    },
+    "queues": {
+      "$game": {
+        ".indexOn": "joinedAt"
+      }
+    }
+  }
+}

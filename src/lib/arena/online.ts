@@ -1,0 +1,925 @@
+"use client";
+
+import {
+  child,
+  get,
+  onValue,
+  push,
+  ref,
+  remove,
+  runTransaction,
+  serverTimestamp,
+  set,
+  update,
+  type Database,
+  type Query,
+  type Unsubscribe,
+} from "firebase/database";
+import { query, orderByValue, limitToLast } from "firebase/database";
+import type {
+  GameKey,
+  LocalProfile,
+  Spectator,
+  MatchAssignment,
+  MatchResult,
+  MatchState,
+  Profile,
+  QueueEntry,
+  Room,
+  RoomPlayer,
+  GameSettings,
+} from "./types";
+import { getSession, serverNow } from "./firebase";
+import { generateRoomCode, normalizeRoomCode } from "./utils";
+import { GAMES } from "./games";
+import { createMatch } from "./matchFactory";
+import { START_RATING, eloDelta, multiplayerDeltas, ranksFromScores } from "./elo";
+
+let cachedDb: Database | null = null;
+let cachedUid = "";
+
+async function ensureDb(): Promise<{ db: Database; uid: string }> {
+  const session = await getSession();
+  cachedDb = session.db;
+  cachedUid = session.uid;
+  return { db: session.db, uid: session.uid };
+}
+
+export function getOnlineUid(): string {
+  return cachedUid;
+}
+
+/* ------------------------------- Profiles ------------------------------- */
+
+export async function ensureProfile(profile: LocalProfile): Promise<void> {
+  const { db, uid } = await ensureDb();
+  const profileRef = ref(db, `profiles/${uid}`);
+  await runTransaction(profileRef, (current) => {
+    const base = (current ?? {}) as Partial<Profile>;
+    const ratings: Partial<Record<GameKey, number>> = { ...base.ratings };
+    GAMES.forEach((game) => {
+      if (typeof ratings[game.key] !== "number") ratings[game.key] = START_RATING;
+    });
+    return {
+      uid,
+      name: profile.name,
+      avatar: profile.avatar,
+      createdAt: base.createdAt ?? Date.now(),
+      ratings,
+      matches: base.matches ?? {},
+    } satisfies Profile;
+  });
+
+  const presenceRef = ref(db, `presence/${uid}`);
+  const { onDisconnect } = await import("firebase/database");
+  onDisconnect(presenceRef).remove();
+  await set(presenceRef, {
+    name: profile.name,
+    avatar: profile.avatar,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function updateProfile(profile: LocalProfile): Promise<void> {
+  const { db, uid } = await ensureDb();
+  await update(ref(db, `profiles/${uid}`), {
+    name: profile.name,
+    avatar: profile.avatar,
+  });
+  await update(ref(db, `presence/${uid}`), {
+    name: profile.name,
+    avatar: profile.avatar,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export function listenProfile(
+  uid: string,
+  cb: (profile: Profile | null) => void,
+): Unsubscribe {
+  let unsubscribe: Unsubscribe = () => {};
+  ensureDb()
+    .then(({ db }) => {
+      unsubscribe = onValue(ref(db, `profiles/${uid}`), (snap) => cb(snap.val()), (error) => {
+        console.error("profile listener", error);
+        cb(null);
+      });
+    })
+    .catch(() => cb(null));
+  return () => unsubscribe();
+}
+
+export async function getProfile(uid: string): Promise<Profile | null> {
+  const { db } = await ensureDb();
+  const snap = await get(ref(db, `profiles/${uid}`));
+  return snap.exists() ? (snap.val() as Profile) : null;
+}
+
+export function listenOnlineCount(cb: (count: number) => void): Unsubscribe {
+  let unsubscribe: Unsubscribe = () => {};
+  ensureDb()
+    .then(({ db }) => {
+      unsubscribe = onValue(ref(db, "presence"), (snap) => {
+        const value = snap.val();
+        cb(value ? Object.keys(value).length : 0);
+      });
+    })
+    .catch(() => cb(0));
+  return () => unsubscribe();
+}
+
+/* -------------------------------- Rooms --------------------------------- */
+
+function playerFromProfile(
+  uid: string,
+  profile: LocalProfile,
+  role: RoomPlayer["role"] = "player",
+  ready = false,
+): RoomPlayer {
+  return {
+    uid,
+    name: profile.name,
+    avatar: profile.avatar,
+    ready,
+    connected: true,
+    role,
+    score: 0,
+    joinedAt: Date.now(),
+  };
+}
+
+async function uniqueCode(db: Database): Promise<string> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = generateRoomCode();
+    const snap = await get(ref(db, `rooms/${code}`));
+    if (!snap.exists()) return code;
+  }
+  return generateRoomCode();
+}
+
+export interface CreateRoomInput {
+  game: GameKey;
+  ranked: boolean;
+  maxPlayers: number;
+  settings: GameSettings;
+  profile: LocalProfile;
+}
+
+export async function createRoom(input: CreateRoomInput): Promise<string> {
+  const { db, uid } = await ensureDb();
+  const code = await uniqueCode(db);
+  const now = Date.now();
+  const player = playerFromProfile(uid, input.profile, "host", input.ranked);
+  const room: Room = {
+    code,
+    hostId: uid,
+    game: input.game,
+    ranked: input.ranked,
+    status: "waiting",
+    maxPlayers: input.maxPlayers,
+    minPlayers: 2,
+    locked: false,
+    createdAt: now,
+    updatedAt: now,
+    players: { [uid]: player },
+    spectators: {},
+    banned: [],
+    muted: [],
+    chat: [],
+    settings: input.settings,
+    match: null,
+    result: null,
+    rated: false,
+  };
+  await set(ref(db, `rooms/${code}`), room);
+  await update(ref(db, `presence/${uid}`), { room: code });
+  return code;
+}
+
+export async function joinRoom(
+  rawCode: string,
+  profile: LocalProfile,
+  asSpectator = false,
+): Promise<Room> {
+  const { db, uid } = await ensureDb();
+  const code = normalizeRoomCode(rawCode);
+  if (code.length < 4) throw new Error("Código inválido");
+  const roomRef = ref(db, `rooms/${code}`);
+  const snap = await get(roomRef);
+  if (!snap.exists()) throw new Error("Sala não encontrada");
+  const current = snap.val() as Room;
+  if (current.banned?.includes(uid)) throw new Error("Você foi expulso desta sala");
+
+  if (asSpectator) {
+    await runTransaction(roomRef, (room) => {
+      if (!room) return;
+      return {
+        ...room,
+        spectators: {
+          ...(room.spectators ?? {}),
+          [uid]: {
+            name: profile.name,
+            avatar: profile.avatar,
+            joinedAt: Date.now(),
+            connected: true,
+          },
+        },
+        updatedAt: Date.now(),
+      } satisfies Room;
+    });
+    await update(ref(db, `presence/${uid}`), { room: code });
+    return (await get(roomRef)).val() as Room;
+  }
+
+  if (current.players?.[uid]) {
+    await set(ref(db, `rooms/${code}/players/${uid}/connected`), true);
+    await update(ref(db, `presence/${uid}`), { room: code });
+    return (await get(roomRef)).val() as Room;
+  }
+
+  if (current.locked) throw new Error("A sala está bloqueada pelo anfitrião");
+  if (current.status !== "waiting") throw new Error("Esta partida já começou");
+  if (Object.keys(current.players ?? {}).length >= current.maxPlayers) {
+    throw new Error("A sala está cheia");
+  }
+
+  await runTransaction(roomRef, (room) => {
+    if (!room || room.status !== "waiting") return;
+    if (Object.keys(room.players ?? {}).length >= room.maxPlayers) return;
+    return {
+      ...room,
+      players: {
+        ...room.players,
+        [uid]: playerFromProfile(uid, profile),
+      },
+      updatedAt: Date.now(),
+    } satisfies Room;
+  });
+  await update(ref(db, `presence/${uid}`), { room: code });
+  const joined = await get(roomRef);
+  return joined.val() as Room;
+}
+
+export async function leaveRoom(code: string): Promise<void> {
+  const { db, uid } = await ensureDb();
+  await runTransaction(ref(db, `rooms/${code}`), (room) => {
+    if (!room) return;
+    const players: Record<string, RoomPlayer> = { ...(room.players ?? {}) };
+    const spectators: Record<string, Spectator> = { ...(room.spectators ?? {}) };
+    delete players[uid];
+    delete spectators[uid];
+
+    if (!Object.keys(players).length && !Object.keys(spectators).length) {
+      return null;
+    }
+
+    let hostId = room.hostId;
+    if (hostId === uid) {
+      const remaining = Object.values(players).sort((a, b) => a.joinedAt - b.joinedAt);
+      hostId = remaining[0]?.uid ?? "";
+      if (remaining[0]) {
+        players[remaining[0].uid] = { ...remaining[0], role: "host" };
+      }
+    }
+
+    return {
+      ...room,
+      players,
+      spectators,
+      hostId,
+      updatedAt: Date.now(),
+    } satisfies Room;
+  });
+  await update(ref(db, `presence/${uid}`), { room: null });
+}
+
+export function listenRoom(code: string, cb: (room: Room | null) => void): Unsubscribe {
+  let unsubscribe: Unsubscribe = () => {};
+  ensureDb()
+    .then(({ db }) => {
+      unsubscribe = onValue(ref(db, `rooms/${normalizeRoomCode(code)}`), (snap) => {
+        cb(snap.exists() ? (snap.val() as Room) : null);
+      });
+    })
+    .catch(() => cb(null));
+  return () => unsubscribe();
+}
+
+export async function getRoomOnce(code: string): Promise<Room | null> {
+  const { db } = await ensureDb();
+  const snap = await get(ref(db, `rooms/${normalizeRoomCode(code)}`));
+  return snap.exists() ? (snap.val() as Room) : null;
+}
+
+export async function setReady(code: string, ready: boolean): Promise<void> {
+  const { db, uid } = await ensureDb();
+  await set(ref(db, `rooms/${code}/players/${uid}/ready`), ready);
+}
+
+export async function updateRoomSettings(
+  code: string,
+  settings: GameSettings,
+): Promise<void> {
+  const { db } = await ensureDb();
+  await set(ref(db, `rooms/${code}/settings`), settings);
+}
+
+export async function toggleLock(code: string, locked: boolean): Promise<void> {
+  const { db } = await ensureDb();
+  await set(ref(db, `rooms/${code}/locked`), locked);
+}
+
+export async function startGame(code: string): Promise<void> {
+  const { db, uid } = await ensureDb();
+  const snap = await get(ref(db, `rooms/${code}`));
+  if (!snap.exists()) throw new Error("Sala não encontrada");
+  const room = snap.val() as Room;
+  if (room.hostId !== uid) throw new Error("Só o anfitrião pode iniciar");
+  const players = Object.values(room.players ?? {});
+  if (players.length < 2) throw new Error("São necessários pelo menos 2 jogadores");
+  if (!room.ranked && players.some((player) => !player.ready)) {
+    throw new Error("Nem todos os jogadores estão prontos");
+  }
+  const match = createMatch(room.game, players, room.settings);
+  await update(ref(db, `rooms/${code}`), {
+    status: "playing",
+    match,
+    result: null,
+    rated: false,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function rematch(code: string): Promise<void> {
+  const { db, uid } = await ensureDb();
+  const snap = await get(ref(db, `rooms/${code}`));
+  if (!snap.exists()) throw new Error("Sala não encontrada");
+  const room = snap.val() as Room;
+  if (room.hostId !== uid) throw new Error("Só o anfitrião pode reiniciar");
+  const players = Object.values(room.players ?? {});
+  if (players.length < 2) throw new Error("Jogadores insuficientes");
+  const match = createMatch(room.game, players, room.settings);
+  await update(ref(db, `rooms/${code}`), {
+    status: "playing",
+    match,
+    result: null,
+    rated: false,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function backToLobby(code: string): Promise<void> {
+  const { db, uid } = await ensureDb();
+  const snap = await get(ref(db, `rooms/${code}`));
+  if (!snap.exists()) return;
+  const room = snap.val() as Room;
+  if (room.hostId !== uid) throw new Error("Só o anfitrião pode voltar ao lobby");
+  const players = Object.fromEntries(
+    Object.values(room.players ?? {}).map((player) => [player.uid, { ...player, ready: false }]),
+  );
+  await update(ref(db, `rooms/${code}`), {
+    status: "waiting",
+    match: null,
+    result: null,
+    rated: false,
+    players,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function updateMatch(
+  code: string,
+  mutator: (match: MatchState) => MatchState | void,
+): Promise<MatchState | null> {
+  const { db } = await ensureDb();
+  const result = await runTransaction(
+    ref(db, `rooms/${normalizeRoomCode(code)}/match`),
+    (current) => {
+      if (!current) return;
+      const next = mutator(current as MatchState);
+      return next ?? current;
+    },
+  );
+  return result.snapshot.exists() ? (result.snapshot.val() as MatchState) : null;
+}
+
+export async function finishRoom(
+  code: string,
+  result: MatchResult,
+  matchPatch: Partial<MatchState> = {},
+): Promise<void> {
+  const { db } = await ensureDb();
+  await runTransaction(ref(db, `rooms/${normalizeRoomCode(code)}`), (room) => {
+    if (!room || room.status === "finished") return;
+    return {
+      ...room,
+      status: "finished",
+      result,
+      match: room.match ? { ...room.match, ...matchPatch, phase: "finished" } : null,
+      updatedAt: Date.now(),
+    } satisfies Room;
+  });
+}
+
+export async function claimForfeit(
+  code: string,
+  winnerUid: string,
+  summary: string,
+): Promise<void> {
+  const { db } = await ensureDb();
+  const snap = await get(ref(db, `rooms/${code}`));
+  if (!snap.exists()) return;
+  const room = snap.val() as Room;
+  if (room.status !== "playing") return;
+  const players = Object.values(room.players ?? {});
+  if (players.length < 2) return;
+  const winner = players.find((player) => player.uid === winnerUid);
+  if (!winner) return;
+  const ranking: MatchResult["ranking"] = players.map((player) => ({
+    uid: player.uid,
+    name: player.name,
+    avatar: player.avatar,
+    score: player.uid === winnerUid ? 1 : 0,
+  }));
+  await finishRoom(
+    code,
+    { ranking, winnerIds: [winnerUid], summary },
+    room.game === "velha"
+      ? { winnerId: winnerUid, draw: false }
+      : room.game === "batalha"
+        ? { winnerId: winnerUid }
+        : {},
+  );
+}
+
+/* ------------------------------- Chat ---------------------------------- */
+
+export async function sendChat(
+  code: string,
+  profile: LocalProfile,
+  text: string,
+): Promise<void> {
+  const { db, uid } = await ensureDb();
+  const clean = text.trim().slice(0, 240);
+  if (!clean) return;
+  const roomSnap = await get(ref(db, `rooms/${normalizeRoomCode(code)}`));
+  if (roomSnap.exists()) {
+    const room = roomSnap.val() as Room;
+    if (room.banned?.includes(uid)) throw new Error("Você foi expulso desta sala.");
+    if (room.muted?.includes(uid)) {
+      throw new Error("Você está silenciado pelo anfitrião.");
+    }
+  }
+  await runTransaction(ref(db, `rooms/${normalizeRoomCode(code)}/chat`), (current) => {
+    const list = Array.isArray(current) ? current : [];
+    const next = list.length >= 80 ? list.slice(list.length - 79) : [...list];
+    next.push({
+      id: `${uid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      uid,
+      name: profile.name,
+      avatar: profile.avatar,
+      text: clean,
+      at: Date.now(),
+    });
+    return next;
+  });
+}
+
+export async function sendSystemMessage(code: string, text: string): Promise<void> {
+  const { db } = await ensureDb();
+  await runTransaction(ref(db, `rooms/${normalizeRoomCode(code)}/chat`), (current) => {
+    const list = Array.isArray(current) ? current : [];
+    const next = list.length >= 80 ? list.slice(list.length - 79) : [...list];
+    next.push({
+      id: `sys-${Date.now()}`,
+      uid: "system",
+      name: "Sistema",
+      avatar: "🛰️",
+      text,
+      at: Date.now(),
+    });
+    return next;
+  });
+}
+
+/* ------------------------------ Moderation ------------------------------ */
+
+async function requireHost(code: string): Promise<{ db: Database; uid: string; room: Room }> {
+  const { db, uid } = await ensureDb();
+  const snap = await get(ref(db, `rooms/${code}`));
+  if (!snap.exists()) throw new Error("Sala não encontrada");
+  const room = snap.val() as Room;
+  const me = room.players?.[uid];
+  if (!me || (me.role !== "host" && me.role !== "mod")) {
+    throw new Error("Sem permissão de moderação");
+  }
+  return { db, uid, room };
+}
+
+export async function kickPlayer(code: string, targetUid: string): Promise<void> {
+  const { db, uid, room } = await requireHost(code);
+  const me = room.players[uid];
+  const target = room.players[targetUid];
+  if (!target) return;
+  if (target.role === "host") throw new Error("Não é possível expulsar o anfitrião");
+  if (me.role === "mod" && target.role === "mod") {
+    throw new Error("Moderadores não expulsam outros moderadores");
+  }
+  await runTransaction(ref(db, `rooms/${code}`), (current) => {
+    if (!current) return;
+    const players = { ...current.players };
+    const spectators = { ...current.spectators };
+    delete players[targetUid];
+    delete spectators[targetUid];
+    return {
+      ...current,
+      players,
+      spectators,
+      banned: Array.from(new Set([...(current.banned ?? []), targetUid])),
+      muted: Array.from(new Set([...(current.muted ?? []), targetUid])),
+      updatedAt: Date.now(),
+    } satisfies Room;
+  });
+  await update(ref(db, `presence/${targetUid}`), { room: null });
+}
+
+export async function mutePlayer(code: string, targetUid: string): Promise<void> {
+  const { db, room } = await requireHost(code);
+  if (room.players[targetUid]?.role === "host") {
+    throw new Error("Não é possível silenciar o anfitrião");
+  }
+  await runTransaction(ref(db, `rooms/${code}/muted`), (current) => {
+    const list = Array.isArray(current) ? current : [];
+    return list.includes(targetUid) ? list : [...list, targetUid];
+  });
+}
+
+export async function unmutePlayer(code: string, targetUid: string): Promise<void> {
+  const { db } = await requireHost(code);
+  await runTransaction(ref(db, `rooms/${code}/muted`), (current) => {
+    const list = Array.isArray(current) ? current : [];
+    return list.filter((uid) => uid !== targetUid);
+  });
+}
+
+export async function promotePlayer(code: string, targetUid: string): Promise<void> {
+  const { db, uid, room } = await requireHost(code);
+  const me = room.players[uid];
+  if (!me || me.role !== "host") {
+    throw new Error("Só o anfitrião promove moderadores");
+  }
+  if (!room.players[targetUid]) return;
+  await set(ref(db, `rooms/${code}/players/${targetUid}/role`), "mod");
+}
+
+export async function demotePlayer(code: string, targetUid: string): Promise<void> {
+  const { db, uid, room } = await requireHost(code);
+  const me = room.players[uid];
+  if (!me || me.role !== "host") {
+    throw new Error("Só o anfitrião remove moderadores");
+  }
+  if (!room.players[targetUid]) return;
+  await set(ref(db, `rooms/${code}/players/${targetUid}/role`), "player");
+}
+
+export async function transferHost(code: string, targetUid: string): Promise<void> {
+  const { db, uid, room } = await requireHost(code);
+  if (room.hostId !== uid) throw new Error("Só o anfitrião pode transferir o cargo");
+  if (!room.players[targetUid]) return;
+  await runTransaction(ref(db, `rooms/${code}`), (current) => {
+    if (!current) return;
+    const players = { ...current.players };
+    if (players[uid]) players[uid] = { ...players[uid], role: "mod" };
+    if (players[targetUid]) players[targetUid] = { ...players[targetUid], role: "host" };
+    return { ...current, players, hostId: targetUid, updatedAt: Date.now() } satisfies Room;
+  });
+}
+
+/* ------------------------------ Matchmaking ----------------------------- */
+
+export async function joinQueue(
+  game: GameKey,
+  profile: { name: string; avatar: string },
+  rating: number,
+  wantSize: number,
+): Promise<void> {
+  const { db, uid } = await ensureDb();
+  const entry: QueueEntry = {
+    uid,
+    name: profile.name,
+    avatar: profile.avatar,
+    rating,
+    joinedAt: Date.now(),
+    wantSize,
+  };
+  await set(ref(db, `queues/${game}/${uid}`), entry);
+}
+
+export async function leaveQueue(game: GameKey): Promise<void> {
+  const { db, uid } = await ensureDb();
+  await remove(ref(db, `queues/${game}/${uid}`));
+}
+
+export function listenQueue(
+  game: GameKey,
+  cb: (entries: QueueEntry[]) => void,
+): Unsubscribe {
+  let unsubscribe: Unsubscribe = () => {};
+  ensureDb()
+    .then(({ db }) => {
+      unsubscribe = onValue(ref(db, `queues/${game}`), (snap) => {
+        const value = snap.val() as Record<string, QueueEntry> | null;
+        cb(value ? Object.values(value) : []);
+      });
+    })
+    .catch(() => cb([]));
+  return () => unsubscribe();
+}
+
+export async function tryFormMatch(
+  game: GameKey,
+  minSize: number,
+  maxSize: number,
+): Promise<string | null> {
+  const { db, uid } = await ensureDb();
+  const queueRef = ref(db, `queues/${game}`);
+  let selected: QueueEntry[] = [];
+
+  try {
+    await runTransaction(queueRef, (current) => {
+      if (!current) return;
+      const entries = Object.values(current as Record<string, QueueEntry>);
+      const eligible = entries.filter(
+        (entry) => Date.now() - entry.joinedAt >= 4500,
+      );
+      if (eligible.length < minSize) return;
+      eligible.sort((a, b) => a.joinedAt - b.joinedAt);
+      selected = eligible.slice(0, Math.max(minSize, Math.min(maxSize, eligible.length)));
+      const next = { ...(current as Record<string, QueueEntry>) };
+      selected.forEach((entry) => delete next[entry.uid]);
+      return next;
+    });
+  } catch (error) {
+    console.error("matchmaking", error);
+    return null;
+  }
+
+  if (!selected.length) return null;
+  if (!selected.some((entry) => entry.uid === uid)) return null;
+
+  const code = await uniqueCode(db);
+  const now = Date.now();
+  const players: Record<string, RoomPlayer> = {};
+  selected.forEach((entry, index) => {
+    players[entry.uid] = {
+      uid: entry.uid,
+      name: entry.name,
+      avatar: entry.avatar,
+      ready: true,
+      connected: true,
+      role: index === 0 ? "host" : "player",
+      score: 0,
+      joinedAt: now + index,
+    };
+  });
+
+  const settings: GameSettings = { rounds: game === "velha" ? 1 : 3 };
+  const match = createMatch(
+    game,
+    Object.values(players),
+    settings,
+  );
+
+  const room: Room = {
+    code,
+    hostId: selected[0].uid,
+    game,
+    ranked: true,
+    status: "playing",
+    maxPlayers: maxSize,
+    minPlayers: minSize,
+    locked: false,
+    createdAt: now,
+    updatedAt: now,
+    players,
+    spectators: {},
+    banned: [],
+    muted: [],
+    chat: [],
+    settings,
+    match,
+    result: null,
+    rated: false,
+  };
+
+  try {
+    await set(ref(db, `rooms/${code}`), room);
+    const assignments = selected.map((entry) =>
+      set(ref(db, `matchmaking/assignments/${entry.uid}`), {
+        code,
+        at: now,
+      } satisfies MatchAssignment),
+    );
+    await Promise.all(assignments);
+    return code;
+  } catch (error) {
+    console.error("create ranked room", error);
+    // Tenta devolver os jogadores para a fila.
+    await Promise.all(
+      selected.map((entry) => set(ref(db, `queues/${game}/${entry.uid}`), entry)),
+    );
+    return null;
+  }
+}
+
+export function listenAssignment(
+  uid: string,
+  cb: (assignment: MatchAssignment | null) => void,
+): Unsubscribe {
+  let unsubscribe: Unsubscribe = () => {};
+  ensureDb()
+    .then(({ db }) => {
+      unsubscribe = onValue(ref(db, `matchmaking/assignments/${uid}`), (snap) => {
+        cb(snap.exists() ? (snap.val() as MatchAssignment) : null);
+      });
+    })
+    .catch(() => cb(null));
+  return () => unsubscribe();
+}
+
+export async function clearAssignment(): Promise<void> {
+  const { db, uid } = await ensureDb();
+  await remove(ref(db, `matchmaking/assignments/${uid}`));
+}
+
+/* ------------------------------ Leaderboard ----------------------------- */
+
+export interface LeaderboardEntry {
+  uid: string;
+  rating: number;
+  name: string;
+  avatar: string;
+}
+
+export function listenLeaderboard(
+  game: GameKey,
+  cb: (entries: LeaderboardEntry[]) => void,
+): Unsubscribe {
+  let unsubscribe: Unsubscribe = () => {};
+  let profileCache: Record<string, Profile> = {};
+  ensureDb()
+    .then(async ({ db }) => {
+      const q: Query = query(
+        ref(db, `leaderboards/${game}`),
+        orderByValue(),
+        limitToLast(50),
+      );
+      unsubscribe = onValue(q, (snap) => {
+        const value = snap.val() as Record<string, number> | null;
+        const entries = Object.entries(value ?? {})
+          .map(([uid, rating]) => ({ uid, rating }))
+          .sort((a, b) => b.rating - a.rating)
+          .slice(0, 20);
+        Promise.all(
+          entries.map((entry) =>
+            get(ref(db, `profiles/${entry.uid}`)).then((profileSnap) => {
+              if (profileSnap.exists()) {
+                const profile = profileSnap.val() as Profile;
+                profileCache = { ...profileCache, [entry.uid]: profile };
+              }
+            }),
+          ),
+        ).then(() => {
+          cb(
+            entries.map((entry) => ({
+              ...entry,
+              name: profileCache[entry.uid]?.name ?? "Jogador",
+              avatar: profileCache[entry.uid]?.avatar ?? "👤",
+            })),
+          );
+        });
+      });
+    })
+    .catch(() => cb([]));
+  return () => unsubscribe();
+}
+
+/* ------------------------------ Rating apply ---------------------------- */
+
+export async function applyRatings(room: Room): Promise<MatchResult | null> {
+  if (!room.ranked || room.rated || !room.result || room.status !== "finished") {
+    return null;
+  }
+  const { db } = await ensureDb();
+  const roomRef = ref(db, `rooms/${room.code}`);
+  let claimed = false;
+  await runTransaction(roomRef, (current) => {
+    if (!current || current.rated) return;
+    claimed = true;
+    return { ...current, rated: true, updatedAt: Date.now() } satisfies Room;
+  });
+  if (!claimed) return null;
+
+  const uids = Object.keys(room.players ?? {});
+  const profiles = await Promise.all(
+    uids.map(async (uid) => {
+      const snap = await get(ref(db, `profiles/${uid}`));
+      return snap.exists() ? (snap.val() as Profile) : null;
+    }),
+  );
+
+  const ratingMap: Record<string, number> = {};
+  const matchesMap: Record<string, number> = {};
+  profiles.forEach((profile) => {
+    if (!profile) return;
+    ratingMap[profile.uid] = profile.ratings?.[room.game] ?? START_RATING;
+    matchesMap[profile.uid] = profile.matches?.[room.game] ?? 0;
+  });
+
+  const rankedPlayers = room.result.ranking.filter((entry) =>
+    Object.prototype.hasOwnProperty.call(room.players, entry.uid),
+  );
+  const scores = Object.fromEntries(
+    rankedPlayers.map((entry) => [entry.uid, entry.score]),
+  );
+  const ranks = ranksFromScores(scores);
+  const isDuel = room.game === "velha" || room.game === "batalha";
+  const deltas: Record<string, number> = {};
+
+  if (isDuel && ranks.length === 2) {
+    const [a, b] = ranks;
+    const scoreA = a.score === b.score ? 0.5 : a.score > b.score ? 1 : 0;
+    const scoreB = 1 - scoreA;
+    deltas[a.uid] = eloDelta(ratingMap[a.uid] ?? START_RATING, ratingMap[b.uid] ?? START_RATING, scoreA);
+    deltas[b.uid] = eloDelta(ratingMap[b.uid] ?? START_RATING, ratingMap[a.uid] ?? START_RATING, scoreB);
+  } else {
+    const rated = ranks.map((entry) => ({
+      uid: entry.uid,
+      rating: ratingMap[entry.uid] ?? START_RATING,
+      rank: entry.rank,
+    }));
+    Object.assign(deltas, multiplayerDeltas(rated));
+  }
+
+  const updates: Record<string, unknown> = {};
+  const newRatings: Record<string, number> = {};
+  for (const uid of uids) {
+    const base = ratingMap[uid] ?? START_RATING;
+    const delta = deltas[uid] ?? 0;
+    const newRating = Math.max(100, base + delta);
+    newRatings[uid] = newRating;
+    updates[`profiles/${uid}/ratings/${room.game}`] = newRating;
+    updates[`profiles/${uid}/matches/${room.game}`] = (matchesMap[uid] ?? 0) + 1;
+    updates[`leaderboards/${room.game}/${uid}`] = newRating;
+  }
+
+  try {
+    await update(ref(db), updates);
+  } catch (error) {
+    console.error("rating update", error);
+  }
+
+  const result: MatchResult = {
+    ...room.result,
+    deltas,
+    ratings: newRatings,
+  };
+  await update(ref(db, `rooms/${room.code}/result`), result);
+  return result;
+}
+
+/* ------------------------------- Room list ------------------------------ */
+
+export function listenPublicRooms(cb: (rooms: Room[]) => void): Unsubscribe {
+  let unsubscribe: Unsubscribe = () => {};
+  ensureDb()
+    .then(({ db }) => {
+      unsubscribe = onValue(ref(db, "rooms"), (snap) => {
+        const value = snap.val() as Record<string, Room> | null;
+        if (!value) {
+          cb([]);
+          return;
+        }
+        const threeHours = Date.now() - 3 * 60 * 60 * 1000;
+        const rooms = Object.values(value)
+          .filter((room) => room && room.updatedAt > threeHours)
+          .filter(
+            (room) =>
+              room.status !== "finished" ||
+              Object.keys(room.players ?? {}).length > 0,
+          )
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .slice(0, 24);
+        cb(rooms);
+      });
+    })
+    .catch(() => cb([]));
+  return () => unsubscribe();
+}
+
+export async function touchPresenceRoom(code: string | null): Promise<void> {
+  const { db, uid } = await ensureDb();
+  await update(ref(db, `presence/${uid}`), { room: code });
+}
+
+export { push, serverTimestamp };

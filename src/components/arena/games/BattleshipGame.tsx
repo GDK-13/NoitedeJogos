@@ -1,0 +1,383 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Eye, Flag, RotateCw, Shuffle, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import type {
+  BattleshipMatch,
+  MatchResult,
+  Room,
+  RoomPlayer,
+  Ship,
+} from "@/lib/arena/types";
+import {
+  applyShot,
+  canPlace,
+  fleetReady,
+  fleetSunk,
+  makeShips,
+  placeShip,
+  randomFleet,
+} from "@/lib/arena/battleship";
+import { FLEET } from "@/lib/arena/matchFactory";
+import { BattleshipBoard } from "./shared/BattleshipBoard";
+import { Avatar } from "../Avatar";
+import { Button } from "@/components/ui/button";
+import { claimForfeit } from "@/lib/arena/online";
+import { cn } from "@/lib/utils";
+
+export function BattleshipGame({
+  room,
+  match,
+  me,
+  spectator,
+  updateMatch,
+  finishRoom,
+}: {
+  room: Room;
+  match: BattleshipMatch;
+  me: RoomPlayer | null;
+  spectator: boolean;
+  updateMatch: (
+    mutator: (match: BattleshipMatch) => BattleshipMatch | void,
+  ) => Promise<BattleshipMatch | null>;
+  finishRoom: (result: MatchResult, patch?: Partial<BattleshipMatch>) => Promise<void>;
+}) {
+  const myUid = me?.uid ?? Object.keys(match.ships ?? {})[0];
+  const enemyUid =
+    Object.keys(match.ships ?? {}).find((uid) => uid !== myUid) ??
+    Object.keys(match.ships ?? {})[1];
+  const [fleet, setFleet] = useState<Ship[]>(() =>
+    me && match.ships?.[me.uid]?.length ? match.ships[me.uid] : makeShips(),
+  );
+  const [horizontal, setHorizontal] = useState(true);
+  const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
+
+  useEffect(() => {
+    setFleet(
+      me && match.ships?.[me.uid]?.length ? match.ships[me.uid] : makeShips(),
+    );
+    setHorizontal(true);
+    setHover(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.startedAt, me?.uid]);
+
+  const shipIndex = fleet.findIndex((ship) => ship.cells.length === 0);
+  const currentShip = shipIndex >= 0 ? fleet[shipIndex] : null;
+  const ready = me ? Boolean(match.ready?.[me.uid]) : false;
+  const allPlaced = fleetReady(fleet);
+  const myTurn = Boolean(me && match.turn === me.uid);
+  const opponent = enemyUid ? room.players?.[enemyUid] : null;
+  const opponentGone = Boolean(opponent && !opponent.connected);
+  const myShots = match.shots?.[myUid] ?? [];
+  const enemyShots = match.shots?.[enemyUid ?? ""] ?? [];
+
+  function previewFor(cell: { r: number; c: number } | null) {
+    if (!cell || !currentShip || match.phase !== "placing" || spectator) return null;
+    const cells = Array.from({ length: currentShip.size }, (_, i) => ({
+      r: cell.r + (horizontal ? 0 : i),
+      c: cell.c + (horizontal ? i : 0),
+    }));
+    return {
+      cells,
+      valid: canPlace(fleet, currentShip.size, cell.r, cell.c, horizontal),
+    };
+  }
+
+  async function saveFleet(nextFleet: Ship[]) {
+    if (!me) return;
+    setFleet(nextFleet);
+    await updateMatch((current) => {
+      if (current.game !== "batalha" || current.phase !== "placing") return;
+      return {
+        ...current,
+        ships: { ...current.ships, [me.uid]: nextFleet },
+      } satisfies BattleshipMatch;
+    });
+  }
+
+  async function placeAt(r: number, c: number) {
+    if (match.phase !== "placing" || !me || spectator || !currentShip) return;
+    const nextFleet = JSON.parse(JSON.stringify(fleet)) as Ship[];
+    const placed = placeShip(nextFleet, shipIndex, r, c, horizontal);
+    if (!placed) {
+      toast.error("Não cabe aqui. Tente outro lugar.");
+      return;
+    }
+    await saveFleet(nextFleet);
+  }
+
+  async function handleReady() {
+    if (!me || !allPlaced) return;
+    await updateMatch((current) => {
+      if (current.game !== "batalha" || current.phase !== "placing") return;
+      const ships = { ...current.ships, [me.uid]: fleet };
+      const readyMap = { ...current.ready, [me.uid]: true };
+      const uids = Object.keys(ships);
+      const everyoneReady = uids.length === 2 && uids.every((uid) => readyMap[uid]);
+      return {
+        ...current,
+        ships,
+        ready: readyMap,
+        phase: everyoneReady ? "battle" : current.phase,
+        turn: everyoneReady ? uids[0] : current.turn,
+      } satisfies BattleshipMatch;
+    });
+  }
+
+  async function shoot(r: number, c: number) {
+    if (!me || spectator || match.phase !== "battle" || !myTurn) return;
+    if (myShots.some((shot) => shot.r === r && shot.c === c)) return;
+    const committed = await updateMatch((current) => {
+      if (current.game !== "batalha" || current.phase !== "battle") return;
+      if (current.turn !== me.uid) return;
+      const targetUid = Object.keys(current.ships).find((uid) => uid !== me.uid);
+      if (!targetUid) return;
+      const already = (current.shots?.[me.uid] ?? []).some(
+        (shot) => shot.r === r && shot.c === c,
+      );
+      if (already) return;
+      const targetShips = JSON.parse(
+        JSON.stringify(current.ships?.[targetUid] ?? []),
+      ) as Ship[];
+      const outcome = applyShot(targetShips, r, c);
+      const nextShots = [...(current.shots?.[me.uid] ?? []), { r, c, hit: outcome.hit }];
+      const next: BattleshipMatch = {
+        ...current,
+        ships: { ...current.ships, [targetUid]: targetShips },
+        shots: { ...current.shots, [me.uid]: nextShots },
+      };
+      if (fleetSunk(targetShips)) {
+        next.phase = "finished";
+        next.winnerId = me.uid;
+        next.scores = {
+          ...current.scores,
+          [me.uid]: 1,
+          [targetUid]: 0,
+        };
+      } else {
+        next.turn = targetUid;
+      }
+      return next;
+    });
+
+    if (committed?.game === "batalha" && committed.phase === "finished") {
+      const ranking: MatchResult["ranking"] = Object.values(room.players ?? {})
+        .map((player) => ({
+          uid: player.uid,
+          name: player.name,
+          avatar: player.avatar,
+          score: player.uid === committed.winnerId ? 1 : 0,
+        }))
+        .sort((a, b) => b.score - a.score);
+      await finishRoom(
+        {
+          ranking,
+          winnerIds: committed.winnerId ? [committed.winnerId] : [],
+          summary: `${room.players?.[committed.winnerId ?? ""]?.name ?? "Jogador"} afundou a frota inimiga.`,
+        },
+        { winnerId: committed.winnerId },
+      );
+    }
+  }
+
+  async function winByForfeit() {
+    if (!me) return;
+    await claimForfeit(room.code, me.uid, `${me.name} venceu por WO.`);
+    toast.success("Vitória por WO confirmada.");
+  }
+
+  const preview = previewFor(hover);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="rounded-full border border-arena-teal/30 bg-arena-teal/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-arena-teal">
+          {match.phase === "placing" ? "Posicionamento" : "Batalha"}
+        </span>
+        <div className="flex items-center gap-2">
+          {spectator ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-arena-teal/30 bg-arena-teal/10 px-2 py-1 text-[10px] text-arena-teal">
+              <Eye size={11} />
+              Espectador
+            </span>
+          ) : null}
+          {match.phase === "battle" ? (
+            <span
+              className={cn(
+                "rounded-full border px-2.5 py-1 text-[10px] font-medium",
+                myTurn
+                  ? "border-arena-lime/40 bg-arena-lime/10 text-arena-lime"
+                  : "border-border/60 bg-background/40 text-muted-foreground",
+              )}
+            >
+              {spectator
+                ? `Vez de ${room.players?.[match.turn]?.name ?? "..."}`
+                : myTurn
+                  ? "Sua vez de atirar"
+                  : "Aguardando o adversário"}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      {match.phase === "placing" ? (
+        <div className="grid gap-4 lg:grid-cols-[1fr_260px]">
+          <div className="space-y-2">
+            <BattleshipBoard
+              ships={fleet}
+              onCell={(r, c) => {
+                setHover(null);
+                void placeAt(r, c);
+              }}
+              onHover={setHover}
+              preview={preview}
+              label="Seu tabuleiro · posicione a frota"
+              active={!spectator && !ready}
+              disabled={spectator || ready || !currentShip}
+            />
+          </div>
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-border/60 bg-background/30 p-3">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+                Frota
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {FLEET.map((item, index) => {
+                  const placed = fleet[index]?.cells.length === item.size;
+                  return (
+                    <div key={`${item.size}-${index}`} className="flex items-center gap-2 text-[11px]">
+                      <span
+                        className={cn(
+                          "size-2 rounded-full",
+                          placed ? "bg-arena-teal" : "bg-muted-foreground/40",
+                        )}
+                      />
+                      <span className={cn(placed ? "text-foreground" : "text-muted-foreground")}>
+                        {item.label}
+                      </span>
+                      <span className="ml-auto font-mono text-[9px] text-muted-foreground">
+                        {item.size} casas
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {!spectator && !ready ? (
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                    onClick={() => setHorizontal((value) => !value)}
+                    disabled={!currentShip}
+                  >
+                    <RotateCw size={14} />
+                    {horizontal ? "Vertical" : "Horizontal"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                    onClick={() => void saveFleet(randomFleet())}
+                  >
+                    <Shuffle size={14} />
+                    Aleatório
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void saveFleet(makeShips())}
+                    aria-label="Limpar tabuleiro"
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                </div>
+                <Button
+                  className="w-full bg-arena-teal text-black hover:bg-arena-teal/90"
+                  onClick={() => void handleReady()}
+                  disabled={!allPlaced}
+                >
+                  Estou pronto
+                </Button>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                  Toque no tabuleiro para posicionar o navio atual. Você pode girar,
+                  embaralhar ou limpar antes de confirmar.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-arena-teal/30 bg-arena-teal/10 p-3 text-center">
+                <p className="text-xs font-semibold text-arena-teal">
+                  {ready ? "Frota posicionada!" : "Aguardando posicionamento..."}
+                </p>
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  A batalha começa quando os dois estiverem prontos.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Avatar
+                  avatar={room.players?.[enemyUid ?? ""]?.avatar ?? "🦊"}
+                  name={room.players?.[enemyUid ?? ""]?.name ?? "Adversário"}
+                  size={24}
+                />
+                <span className="text-xs font-medium">
+                  Água do adversário · {room.players?.[enemyUid ?? ""]?.name ?? "—"}
+                </span>
+              </div>
+              <BattleshipBoard
+                ships={spectator || match.phase === "finished" ? match.ships?.[enemyUid ?? ""] : []}
+                shots={myShots}
+                onCell={(r, c) => void shoot(r, c)}
+                label="Clique para atacar"
+                active={myTurn && !spectator && match.phase === "battle"}
+                disabled={!myTurn || spectator || match.phase !== "battle"}
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Avatar
+                  avatar={room.players?.[myUid ?? ""]?.avatar ?? "🦊"}
+                  name={room.players?.[myUid ?? ""]?.name ?? "Você"}
+                  size={24}
+                />
+                <span className="text-xs font-medium">
+                  Seu tabuleiro · {room.players?.[myUid ?? ""]?.name ?? "—"}
+                </span>
+              </div>
+              <BattleshipBoard
+                ships={match.ships?.[myUid ?? ""] ?? []}
+                shots={enemyShots}
+                showShips
+                label="Sua frota"
+              />
+            </div>
+          </div>
+
+          {match.phase === "battle" && opponentGone && !spectator ? (
+            <div className="flex justify-center">
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-arena-amber/40 text-arena-amber"
+                onClick={() => void winByForfeit()}
+              >
+                <Flag size={14} />
+                Adversário saiu · vencer por WO
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}

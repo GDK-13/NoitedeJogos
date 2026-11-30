@@ -1,0 +1,281 @@
+# Arena — Jogos online com amigos
+
+Site estático para jogar com a galera no celular ou no PC, feito para ser publicado no
+**GitHub Pages**. Tem sete jogos, salas com código de 6 letras, chat, moderação,
+espectadores, ranking Elo e modo prática.
+
+> O GitHub Pages só entrega arquivos estáticos. Para o multiplayer em tempo real, o projeto
+> usa o **Firebase Realtime Database** (plano gratuito). Sem a configuração do Firebase, o
+> site abre em **modo prática** e todos os jogos continuam funcionando offline.
+
+## O que tem
+
+- **7 jogos:** Jogo da Velha (1x1), Termo, Forca, Adedonha, Batalha Naval (1x1), Sudoku e
+  Caça-Palavras. Os jogos de festa aceitam de 2 a 12 jogadores.
+- **Salas com código:** o anfitrião cria a sala, define o jogo, o número de jogadores e se
+  a partida é ranqueada. O código aparece na tela e pode ser copiado como convite.
+- **Perfil:** nome e foto de perfil (upload de imagem ou avatar rápido), salvos no
+  aparelho e sincronizados com o Firebase quando o multiplayer está ativo.
+- **Ranking Elo:** cada jogo tem um rating separado. Partidas ranqueadas atualizam o Elo e
+  o leaderboard. Duelos usam a fórmula clássica; jogos de festa usam a colocação.
+- **Espectadores:** qualquer pessoa pode assistir a uma partida ao vivo. Em Batalha Naval e
+  Jogo da Velha a visão mostra os dois lados.
+- **Moderação:** o anfitrião pode expulsar, silenciar no chat, promover moderadores,
+  transferir o posto de anfitrião e bloquear a sala.
+- **Chat de sala:** conversa durante o lobby e a partida, com silenciamento.
+- **Modo prática:** todos os jogos têm um modo solo para treinar sem Firebase.
+- **Responsivo:** layout mobile-first, botões de toque e teclado virtual nos jogos de
+  palavras/números.
+- **Tema claro/escuro** com preferência salva no navegador.
+
+## Stack
+
+- Next.js 16 (App Router) + TypeScript
+- Tailwind CSS 4 + componentes shadcn/ui
+- Firebase JS SDK (Realtime Database + Authentication anônima)
+- Sonner para notificações
+- Hospedagem: GitHub Pages (export estático)
+
+## Como rodar localmente
+
+```bash
+bun install
+bun run dev
+```
+
+Abra `http://localhost:3000`. Sem configurar o Firebase, o site funciona em modo prática.
+Para testar o multiplayer local, veja [Emulador do Firebase](#emulador-do-firebase-opcional).
+
+## Configurar o multiplayer (Firebase)
+
+O objetivo é copiar a configuração pública do Firebase para
+[`public/firebase-config.js`](public/firebase-config.js). Isso evita rebuilds: depois do
+deploy, dá até para trocar a configuração editando esse arquivo e fazendo um novo commit.
+
+### 1. Criar o projeto
+
+1. Acesse <https://console.firebase.google.com>.
+2. Clique em **Adicionar projeto**.
+3. Dê um nome (por exemplo, `arena-jogos`), aceite os termos e crie.
+4. Não é preciso ativar Google Analytics.
+
+### 2. Criar o Realtime Database
+
+1. No menu **Compilar** (Build), abra **Realtime Database**.
+2. Clique em **Criar banco de dados**.
+3. Escolha a localização mais próxima do Brasil (por exemplo, `southamerica-east1`).
+4. Escolha **Iniciar no modo de teste** por enquanto. As regras do projeto estão em
+   [`database.rules.json`](database.rules.json) e podem ser coladas no editor de regras.
+
+### 3. Ativar login anônimo
+
+1. No menu **Compilar**, abra **Authentication**.
+2. Em **Sign-in method**, ative **Anônimo** (Anonymous).
+3. Salve.
+
+O login anônimo é usado apenas para dar um UID estável a cada navegador. Não pede e-mail,
+senha nem dado pessoal.
+
+### 4. Copiar a configuração do app web
+
+1. Em **Configurações do projeto** (engrenagem) → **Geral**, desça até **Seus apps**.
+2. Clique no ícone da web (`</>`), registre um app com o nome que quiser e copie o objeto
+   `firebaseConfig`.
+3. Abra [`public/firebase-config.js`](public/firebase-config.js) e preencha:
+
+```js
+window.__ARENA_FIREBASE__ = {
+  apiKey: "AIza...",
+  authDomain: "seu-projeto.firebaseapp.com",
+  projectId: "seu-projeto",
+  storageBucket: "seu-projeto.appspot.com",
+  messagingSenderId: "123456789",
+  appId: "1:123456789:web:abc123",
+  databaseURL: "https://seu-projeto-default-rtdb.firebaseio.com",
+  emulator: false,
+};
+```
+
+> O `apiKey` do Firebase é público por padrão. Ele não dá acesso sozinho: quem controla o
+> acesso são as regras do Realtime Database.
+
+### 5. Aplicar as regras do banco
+
+No console do Firebase, abra **Realtime Database → Regras** e cole o conteúdo de
+[`database.rules.json`](database.rules.json). As regras incluem os índices necessários para
+a lista de salas e o leaderboard.
+
+As regras incluídas são **abertas** (leitura e escrita públicas), pensadas para uma
+comunidade pequena e para você colocar o site no ar rapidamente. Se o site for público e
+competitivo, restrinja as escritas por autenticação e valide os campos no servidor. Veja
+[Limitações e segurança](#limitações-e-segurança).
+
+### 6. Testar
+
+Faça o commit e abra o site. O indicador no topo deve mostrar jogadores online. Crie uma
+sala, abra o link em outra aba ou em outro aparelho e entre com o código.
+
+## Deploy no GitHub Pages
+
+1. Crie um repositório no GitHub e envie o projeto:
+   ```bash
+   git init
+   git add .
+   git commit -m "Arena: jogos online com amigos"
+   git branch -M main
+   git remote add origin https://github.com/SEU-USUARIO/SEU-REPOSITORIO.git
+   git push -u origin main
+   ```
+2. No repositório, abra **Settings → Pages**.
+3. Em **Build and deployment**, escolha **Source: GitHub Actions**.
+4. O workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) já está no
+   projeto. A cada push na `main`, ele instala as dependências, gera o site estático com
+   `NEXT_OUTPUT=export` e publica em GitHub Pages.
+5. Acompanhe em **Actions**. O link aparece no card de ambiente do job de deploy.
+
+### Caminho base (basePath)
+
+O workflow calcula automaticamente:
+
+- **Página de projeto** (`github.com/usuario/repo`): basePath `/repo`.
+- **Página de usuário** (`usuario.github.io`): basePath vazio.
+
+Se você usar um **domínio customizado** (por exemplo, `jogos.seudominio.com`), o basePath
+também deve ser vazio. Edite o workflow e troque a env `NEXT_PUBLIC_BASE_PATH` por `""`, ou
+publique a partir de um repositório `usuario.github.io`.
+
+### Configuração sem rebuild
+
+O arquivo `public/firebase-config.js` é copiado para o site final. Depois do primeiro
+deploy, você pode alterar a configuração do Firebase e fazer um novo push; o Next.js não
+precisa ser recompilado para o arquivo estático ser atualizado, mas o workflow roda de
+qualquer forma.
+
+## Emulador do Firebase (opcional)
+
+Para testar o multiplayer sem criar um projeto real:
+
+```bash
+bun add -d firebase-tools
+bunx firebase emulators:start --only auth,database --project demo-arena
+```
+
+Em `public/firebase-config.js`, use:
+
+```js
+window.__ARENA_FIREBASE__ = {
+  apiKey: "demo",
+  authDomain: "demo-arena.firebaseapp.com",
+  projectId: "demo-arena",
+  databaseURL: "http://127.0.0.1:9000/?ns=demo-arena-default-rtdb",
+  appId: "1:123:web:demo",
+  emulator: true,
+};
+```
+
+Com `emulator: true`, o app conecta o Auth em `127.0.0.1:9099` e o Database em
+`127.0.0.1:9000`. Lembre-se de voltar para `emulator: false` antes de publicar.
+
+## Como jogar
+
+### Salas
+
+1. **Criar sala** → escolha o jogo, o número máximo de jogadores e se é ranqueada.
+2. Compartilhe o código de 6 letras (ou o convite copiado).
+3. Cada pessoa entra pelo celular ou PC. O anfitrião inicia quando todos estiverem prontos.
+4. Em partidas ranqueadas, o resultado atualiza o Elo de cada jogo.
+
+### Ranking
+
+- **Duelos (Velha e Batalha Naval):** Elo clássico, K = 32.
+- **Jogos de festa (Termo, Forca, Adedonha, Sudoku, Caça-Palavras):** a colocação vira um
+  score de 0 a 1 e o delta é calculado contra a média dos adversários (K = 40).
+- Todos começam com **1000**. As faixas são Bronze, Prata, Ouro, Platina e Diamante.
+- O leaderboard mostra o top 20 de cada jogo.
+
+### Regras rápidas
+
+- **Termo:** palavra de 5 letras, 6 tentativas, três rodadas. Acertar com menos tentativas e
+  mais tempo vale mais.
+- **Forca:** cada rodada tem uma palavra secreta por tema. Na sua vez, arrisque uma letra ou
+  a palavra inteira. Seis erros e a rodada acaba.
+- **Adedonha:** cinco categorias com a letra sorteada. Resposta válida e única vale 10;
+  repetida vale 5; inválida ou vazia vale 0.
+- **Batalha Naval:** posicione cinco navios e atire alternadamente. Afundou toda a frota,
+  venceu.
+- **Sudoku:** mesma grade para todos. Acerto +10, erro −5, completar +50. O primeiro a
+  resolver leva a corrida.
+- **Caça-Palavras:** a mesma grade para todos. Cada palavra encontrada vale 10 e fica
+  marcada com a cor de quem achou.
+- **Jogo da Velha:** três em linha. Simples e rápido, com revanche.
+
+## Moderação
+
+O anfitrião e os moderadores podem:
+
+- **Expulsar** um jogador (o código deixa de valer para ele).
+- **Silenciar** no chat (o jogador continua na partida).
+- **Promover/remover moderador** (apenas o anfitrião).
+- **Transferir o posto de anfitrião**.
+- **Bloquear a sala** para novos entrantes.
+
+A moderação é aplicada no cliente e gravada no banco. Para um ambiente público e
+competitivo, reforce as regras do Realtime Database para que um cliente malicioso não
+contorne as ações.
+
+## Estrutura
+
+```
+src/
+  app/                Página única, layout, tema e ícone
+  components/arena/   Telas, salas, chat, perfil, diálogos e jogos
+    games/            Componentes dos jogos online
+    games/practice/   Modo prática de cada jogo
+    games/shared/     Tabuleiros e peças reutilizáveis
+  lib/arena/          Tipos, Firebase, salas, matchmaking, Elo, motores dos jogos
+public/
+  firebase-config.js  Configuração pública do Firebase
+  .nojekyll           Necessário para o GitHub Pages servir _next/
+database.rules.json   Regras do Realtime Database
+firebase.json         Configuração do emulador
+```
+
+## Limitações e segurança
+
+- **GitHub Pages é estático.** O Firebase é o backend de tempo real. Não existe servidor
+  Node.js no deploy final.
+- **Informações ocultas ficam no banco.** A palavra da Forca, a palavra do Termo e os navios
+  da Batalha Naval são gravados no Realtime Database para que os clientes sincronizem. Uma
+  pessoa técnica pode inspecionar o banco e trapacear. Para competitivo sério, mova a
+  lógica para Cloud Functions ou um backend com sessão.
+- **Regras abertas.** O projeto usa regras públicas para funcionar sem configurar contas de
+  usuário. Para um site público, restrinja escritas e valide os dados.
+- **Sem contas.** O login é anônimo e o perfil fica no localStorage. Limpar os dados do
+  navegador cria um novo jogador.
+- **Matchmaking por fila.** A fila ranqueada monta a partida quando há jogadores
+  suficientes. Se ninguém estiver online, chame a galera ou crie uma sala ranqueada.
+- **Limite do plano gratuito.** O Realtime Database gratuito tem cotas de conexões e
+  bandwidth. Para eventos grandes, monitore o uso no console do Firebase.
+
+## FAQ
+
+**Preciso pagar algo?**
+Não para começar. GitHub Pages e o plano Spark do Firebase são gratuitos. Se a sala crescer
+muito, o Firebase pode cobrar por uso acima da cota.
+
+**Funciona só no celular?**
+Funciona no celular e no PC. O layout é mobile-first e os jogos de palavra/número têm
+teclado na tela.
+
+**Dá para mudar as cores/nome?**
+Sim. O tema fica em `src/app/globals.css` e os textos em `src/components/arena/HomeScreen.tsx`.
+O nome "arena" aparece em alguns componentes.
+
+**Como adiciono um jogo novo?**
+Crie um componente em `src/components/arena/games/`, adicione o estado do jogo em
+`src/lib/arena/types.ts`, a fábrica em `src/lib/arena/matchFactory.ts` e o caso no
+`RoomScreen`. O restante (sala, chat, ranking, espectador) é reaproveitado.
+
+**Por que o site mostra "modo prática"?**
+O Firebase ainda não foi configurado. Preencha `public/firebase-config.js` seguindo o
+passo a passo acima.

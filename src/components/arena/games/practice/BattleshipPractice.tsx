@@ -1,0 +1,247 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { RotateCw, Shuffle, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { BattleshipBoard } from "../shared/BattleshipBoard";
+import {
+  aiTargetShot,
+  applyShot,
+  canPlace,
+  fleetReady,
+  fleetSunk,
+  makeShips,
+  placeShip,
+  randomFleet,
+} from "@/lib/arena/battleship";
+import { FLEET } from "@/lib/arena/matchFactory";
+import type { Ship } from "@/lib/arena/types";
+import { cn } from "@/lib/utils";
+
+export function BattleshipPractice() {
+  const [phase, setPhase] = useState<"placing" | "battle" | "finished">("placing");
+  const [myFleet, setMyFleet] = useState<Ship[]>(() => makeShips());
+  const [botFleet, setBotFleet] = useState<Ship[]>(() => randomFleet());
+  const [myShots, setMyShots] = useState<{ r: number; c: number; hit: boolean }[]>([]);
+  const [botShots, setBotShots] = useState<{ r: number; c: number; hit: boolean }[]>([]);
+  const [botHits, setBotHits] = useState<{ r: number; c: number }[]>([]);
+  const [horizontal, setHorizontal] = useState(true);
+  const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
+  const [turn, setTurn] = useState<"player" | "bot">("player");
+  const [result, setResult] = useState<"win" | "lose" | null>(null);
+
+  const shipIndex = myFleet.findIndex((ship) => ship.cells.length === 0);
+  const currentShip = shipIndex >= 0 ? myFleet[shipIndex] : null;
+  const allPlaced = fleetReady(myFleet);
+
+  useEffect(() => {
+    if (phase !== "battle" || turn !== "bot" || result) return;
+    const timer = setTimeout(() => {
+      const shot = aiTargetShot(myFleet, botShots, botHits);
+      if (!shot) return;
+      const nextFleet = JSON.parse(JSON.stringify(myFleet)) as Ship[];
+      const outcome = applyShot(nextFleet, shot.r, shot.c);
+      setMyFleet(nextFleet);
+      setBotShots((current) => [...current, { r: shot.r, c: shot.c, hit: outcome.hit }]);
+      if (outcome.hit) setBotHits((current) => [...current, { r: shot.r, c: shot.c }]);
+      if (fleetSunk(nextFleet)) {
+        setPhase("finished");
+        setResult("lose");
+      } else {
+        setTurn("player");
+      }
+    }, 700);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, turn]);
+
+  function previewFor(cell: { r: number; c: number } | null) {
+    if (!cell || !currentShip) return null;
+    const cells = Array.from({ length: currentShip.size }, (_, i) => ({
+      r: cell.r + (horizontal ? 0 : i),
+      c: cell.c + (horizontal ? i : 0),
+    }));
+    return {
+      cells,
+      valid: canPlace(myFleet, currentShip.size, cell.r, cell.c, horizontal),
+    };
+  }
+
+  function placeAt(r: number, c: number) {
+    if (!currentShip) return;
+    const next = JSON.parse(JSON.stringify(myFleet)) as Ship[];
+    if (!placeShip(next, shipIndex, r, c, horizontal)) return;
+    setMyFleet(next);
+  }
+
+  function startBattle() {
+    setBotFleet(randomFleet());
+    setMyShots([]);
+    setBotShots([]);
+    setBotHits([]);
+    setTurn("player");
+    setPhase("battle");
+    setResult(null);
+  }
+
+  function shoot(r: number, c: number) {
+    if (phase !== "battle" || turn !== "player" || result) return;
+    if (myShots.some((shot) => shot.r === r && shot.c === c)) return;
+    const nextBotFleet = JSON.parse(JSON.stringify(botFleet)) as Ship[];
+    const outcome = applyShot(nextBotFleet, r, c);
+    setBotFleet(nextBotFleet);
+    setMyShots((current) => [...current, { r, c, hit: outcome.hit }]);
+    if (fleetSunk(nextBotFleet)) {
+      setPhase("finished");
+      setResult("win");
+    } else {
+      setTurn("bot");
+    }
+  }
+
+  function reset() {
+    setMyFleet(makeShips());
+    setBotFleet(randomFleet());
+    setMyShots([]);
+    setBotShots([]);
+    setBotHits([]);
+    setTurn("player");
+    setPhase("placing");
+    setResult(null);
+    setHorizontal(true);
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <span className="rounded-full border border-arena-teal/30 bg-arena-teal/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-arena-teal">
+          {phase === "placing" ? "Posicione a frota" : "Batalha contra o bot"}
+        </span>
+        {phase === "battle" ? (
+          <span
+            className={cn(
+              "rounded-full border px-2.5 py-1 text-[10px]",
+              turn === "player"
+                ? "border-arena-lime/40 bg-arena-lime/10 text-arena-lime"
+                : "border-border/60 bg-background/40 text-muted-foreground",
+            )}
+          >
+            {turn === "player" ? "Sua vez" : "Bot mirando..."}
+          </span>
+        ) : null}
+      </div>
+
+      {phase === "placing" ? (
+        <div className="grid gap-4 lg:grid-cols-[1fr_260px]">
+          <BattleshipBoard
+            ships={myFleet}
+            onCell={(r, c) => {
+              setHover(null);
+              placeAt(r, c);
+            }}
+            onHover={setHover}
+            preview={previewFor(hover)}
+            label="Seu tabuleiro"
+            active
+            disabled={!currentShip}
+          />
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-border/60 bg-background/30 p-3">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+                Frota
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {FLEET.map((item, index) => {
+                  const placed = myFleet[index]?.cells.length === item.size;
+                  return (
+                    <div key={`${item.size}-${index}`} className="flex items-center gap-2 text-[11px]">
+                      <span
+                        className={cn(
+                          "size-2 rounded-full",
+                          placed ? "bg-arena-teal" : "bg-muted-foreground/40",
+                        )}
+                      />
+                      <span className={cn(placed ? "text-foreground" : "text-muted-foreground")}>
+                        {item.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex-1"
+                onClick={() => setHorizontal((value) => !value)}
+                disabled={!currentShip}
+              >
+                <RotateCw size={14} />
+                {horizontal ? "Vertical" : "Horizontal"}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex-1"
+                onClick={() => setMyFleet(randomFleet())}
+              >
+                <Shuffle size={14} />
+                Aleatório
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setMyFleet(makeShips())}
+                aria-label="Limpar"
+              >
+                <Trash2 size={14} />
+              </Button>
+            </div>
+            <Button
+              className="w-full bg-arena-teal text-black hover:bg-arena-teal/90"
+              onClick={startBattle}
+              disabled={!allPlaced}
+            >
+              Começar batalha
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <BattleshipBoard
+              ships={phase === "finished" ? botFleet : []}
+              shots={myShots}
+              onCell={(r, c) => shoot(r, c)}
+              label="Água do bot · clique para atacar"
+              active={turn === "player" && phase === "battle"}
+              disabled={turn !== "player" || phase !== "battle"}
+            />
+            <BattleshipBoard
+              ships={myFleet}
+              shots={botShots}
+              showShips
+              label="Sua frota"
+            />
+          </div>
+          {result ? (
+            <div className="rounded-2xl border border-border/60 bg-background/30 p-4 text-center">
+              <p
+                className={cn(
+                  "text-lg font-bold",
+                  result === "win" ? "text-arena-emerald" : "text-arena-red",
+                )}
+              >
+                {result === "win" ? "Você afundou a frota do bot!" : "O bot afundou sua frota."}
+              </p>
+              <Button variant="outline" size="sm" className="mt-3" onClick={reset}>
+                Jogar de novo
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
