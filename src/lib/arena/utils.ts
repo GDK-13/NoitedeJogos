@@ -77,6 +77,34 @@ export function now(): number {
   return Date.now();
 }
 
+/**
+ * Feedback tátil leve para celulares (Android). No-op em iOS e desktop.
+ * haptic() = toque curto; haptic([20, 40, 20]) = padrão composto.
+ */
+export function haptic(pattern: number | number[] = 8): void {
+  if (typeof navigator === "undefined") return;
+  try {
+    if (typeof navigator.vibrate === "function") navigator.vibrate(pattern);
+  } catch {
+    // vibration pode lançar em navegadores sem permissão
+  }
+}
+
+/**
+ * true quando o evento de teclado veio de um campo de texto (chat, input
+ * de resposta etc.) — usado para os atalhos de teclado dos jogos não
+ * roubarem as teclas enquanto a pessoa digita em outro lugar.
+ */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    target.isContentEditable
+  );
+}
+
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

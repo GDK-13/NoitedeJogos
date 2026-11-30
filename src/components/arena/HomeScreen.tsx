@@ -6,6 +6,7 @@ import { Avatar } from "./Avatar";
 import { GameIcon } from "./GameIcon";
 import { GAMES, GAME_MAP } from "@/lib/arena/games";
 import type { GameKey, Profile, Room } from "@/lib/arena/types";
+import { isPlayableRoom } from "@/lib/arena/online";
 import { timeAgo } from "@/lib/arena/utils";
 
 export function HomeScreen({
@@ -36,6 +37,7 @@ export function HomeScreen({
   onQuickPractice: () => void;
 }) {
   const openRooms = publicRooms
+    .filter(isPlayableRoom)
     .filter((room) => room.status === "waiting" || room.status === "playing")
     .slice(0, 4);
 
@@ -135,7 +137,7 @@ export function HomeScreen({
           </h2>
           <div className="mt-3 space-y-2">
             {openRooms.map((room) => {
-              const game = GAME_MAP[room.game];
+              const game = GAME_MAP[room.game] ?? GAMES[0];
               const players = Object.values(room.players ?? {});
               const waiting = room.status === "waiting";
               return (

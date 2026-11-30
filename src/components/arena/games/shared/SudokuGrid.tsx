@@ -1,6 +1,8 @@
 "use client";
 
+import { Delete } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { haptic } from "@/lib/arena/utils";
 
 export function SudokuGrid({
   grid,
@@ -23,7 +25,7 @@ export function SudokuGrid({
 }) {
   return (
     <div
-      className="mx-auto w-full max-w-[460px] overflow-hidden rounded-xl border-2 border-foreground/30 bg-background/40"
+      className="mx-auto w-full max-w-[460px] select-none overflow-hidden rounded-xl border-2 border-foreground/30 bg-background/40"
       role="grid"
       aria-label="Grade de sudoku"
     >
@@ -40,7 +42,10 @@ export function SudokuGrid({
               key={index}
               type="button"
               role="gridcell"
-              onClick={() => onSelect(index)}
+              onClick={() => {
+                haptic(5);
+                onSelect(index);
+              }}
               disabled={disabled}
               aria-label={`Linha ${row + 1}, coluna ${col + 1}${value ? `, valor ${value}` : ", vazia"}`}
               className={cn(
@@ -73,16 +78,22 @@ export function NumberPad({
   disabled?: boolean;
   usedCount?: Record<number, number>;
 }) {
+  function press(value: number) {
+    if (disabled) return;
+    haptic(value === 0 ? 8 : 6);
+    onNumber(value);
+  }
+
   return (
-    <div className="mx-auto w-full max-w-[460px]">
-      <div className="grid grid-cols-9 gap-1">
+    <div className="mx-auto w-full max-w-[460px] select-none">
+      <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10 sm:gap-1">
         {Array.from({ length: 9 }, (_, i) => i + 1).map((value) => (
           <button
             key={value}
             type="button"
-            onClick={() => onNumber(value)}
+            onClick={() => press(value)}
             disabled={disabled}
-            className="grid aspect-square place-items-center rounded-lg border border-border/60 bg-background/40 font-mono text-sm font-bold text-foreground transition-colors hover:border-arena-violet/50 hover:bg-arena-violet/10 disabled:opacity-40 sm:text-base"
+            className="grid min-h-12 place-items-center rounded-lg border border-border/60 bg-background/40 font-mono text-base font-bold text-foreground transition-all hover:border-arena-violet/50 hover:bg-arena-violet/10 active:scale-90 active:bg-arena-violet/20 disabled:opacity-40 sm:min-h-11 sm:text-sm"
             aria-label={`Número ${value}`}
           >
             {value}
@@ -93,12 +104,13 @@ export function NumberPad({
         ))}
         <button
           type="button"
-          onClick={() => onNumber(0)}
+          onClick={() => press(0)}
           disabled={disabled}
-          className="col-span-1 grid aspect-square place-items-center rounded-lg border border-border/60 bg-muted/40 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted disabled:opacity-40"
-          aria-label="Apagar"
+          className="grid min-h-12 place-items-center rounded-lg border border-border/60 bg-muted/40 text-muted-foreground transition-all hover:bg-muted active:scale-90 disabled:opacity-40 sm:min-h-11"
+          aria-label="Apagar número"
         >
-          limpar
+          <Delete size={18} className="sm:hidden" />
+          <span className="hidden text-xs font-medium sm:inline">limpar</span>
         </button>
       </div>
     </div>

@@ -16,6 +16,7 @@ import {
 } from "@/lib/arena/battleship";
 import { FLEET } from "@/lib/arena/matchFactory";
 import type { Ship } from "@/lib/arena/types";
+import { haptic, isTypingTarget } from "@/lib/arena/utils";
 import { cn } from "@/lib/utils";
 
 export function BattleshipPractice() {
@@ -27,8 +28,18 @@ export function BattleshipPractice() {
   const [botHits, setBotHits] = useState<{ r: number; c: number }[]>([]);
   const [horizontal, setHorizontal] = useState(true);
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
+  const [armed, setArmed] = useState<{ r: number; c: number } | null>(null);
+  const [hasFinePointer, setHasFinePointer] = useState(false);
   const [turn, setTurn] = useState<"player" | "bot">("player");
   const [result, setResult] = useState<"win" | "lose" | null>(null);
+
+  useEffect(() => {
+    const query = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const update = () => setHasFinePointer(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
   const shipIndex = myFleet.findIndex((ship) => ship.cells.length === 0);
   const currentShip = shipIndex >= 0 ? myFleet[shipIndex] : null;
@@ -67,11 +78,36 @@ export function BattleshipPractice() {
     };
   }
 
-  function placeAt(r: number, c: number) {
-    if (!currentShip) return;
+  function placeAt(r: number, c: number): boolean {
+    if (!currentShip) return false;
     const next = JSON.parse(JSON.stringify(myFleet)) as Ship[];
-    if (!placeShip(next, shipIndex, r, c, horizontal)) return;
+    if (!placeShip(next, shipIndex, r, c, horizontal)) return false;
+    haptic(14);
     setMyFleet(next);
+    return true;
+  }
+
+  function toggleOrientation() {
+    haptic(6);
+    setHorizontal((value) => !value);
+  }
+
+  function tapPlace(r: number, c: number) {
+    if (!currentShip || phase !== "placing") return;
+    if (hasFinePointer) {
+      setHover(null);
+      placeAt(r, c);
+      return;
+    }
+    if (armed && armed.r === r && armed.c === c) {
+      if (placeAt(r, c)) {
+        setArmed(null);
+        setHover(null);
+      }
+    } else {
+      setArmed({ r, c });
+      haptic(6);
+    }
   }
 
   function startBattle() {
@@ -87,6 +123,8 @@ export function BattleshipPractice() {
   function shoot(r: number, c: number) {
     if (phase !== "battle" || turn !== "player" || result) return;
     if (myShots.some((shot) => shot.r === r && shot.c === c)) return;
+    const willHit = botFleet.some((ship) => ship.cells.some((cell) => cell.r === r && cell.c === c));
+    haptic(willHit ? [20, 30, 20] : 8);
     const nextBotFleet = JSON.parse(JSON.stringify(botFleet)) as Ship[];
     const outcome = applyShot(nextBotFleet, r, c);
     setBotFleet(nextBotFleet);
@@ -109,7 +147,22 @@ export function BattleshipPractice() {
     setPhase("placing");
     setResult(null);
     setHorizontal(true);
+    setArmed(null);
   }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (phase !== "placing") return;
+      if (isTypingTarget(event.target)) return;
+      if (event.key === "r" || event.key === "R") {
+        event.preventDefault();
+        toggleOrientation();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
 
   return (
     <div className="space-y-4">
@@ -133,18 +186,26 @@ export function BattleshipPractice() {
 
       {phase === "placing" ? (
         <div className="grid gap-4 lg:grid-cols-[1fr_260px]">
-          <BattleshipBoard
-            ships={myFleet}
-            onCell={(r, c) => {
-              setHover(null);
-              placeAt(r, c);
-            }}
-            onHover={setHover}
-            preview={previewFor(hover)}
-            label="Seu tabuleiro"
-            active
-            disabled={!currentShip}
-          />
+          <div className="space-y-2">
+            <BattleshipBoard
+              ships={myFleet}
+              onCell={(r, c) => tapPlace(r, c)}
+              onHover={setHover}
+              preview={previewFor(hover ?? armed)}
+              label={
+                hasFinePointer
+                  ? "Seu tabuleiro · clique para posicionar"
+                  : "Seu tabuleiro · toque para mirar"
+              }
+              active
+              disabled={!currentShip}
+            />
+            {armed && !hasFinePointer && currentShip ? (
+              <p className="text-center text-[11px] font-medium text-arena-teal">
+                Toque de novo no mesmo lugar para fixar o navio
+              </p>
+            ) : null}
+          </div>
           <div className="space-y-3">
             <div className="rounded-2xl border border-border/60 bg-background/30 p-3">
               <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
@@ -174,7 +235,7 @@ export function BattleshipPractice() {
                 variant="outline"
                 size="sm"
                 className="flex-1"
-                onClick={() => setHorizontal((value) => !value)}
+                onClick={toggleOrientation}
                 disabled={!currentShip}
               >
                 <RotateCw size={14} />
@@ -184,7 +245,11 @@ export function BattleshipPractice() {
                 variant="outline"
                 size="sm"
                 className="flex-1"
-                onClick={() => setMyFleet(randomFleet())}
+                onClick={() => {
+                  haptic(10);
+                  setArmed(null);
+                  setMyFleet(randomFleet());
+                }}
               >
                 <Shuffle size={14} />
                 Aleatório
@@ -192,12 +257,21 @@ export function BattleshipPractice() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setMyFleet(makeShips())}
+                onClick={() => {
+                  haptic(8);
+                  setArmed(null);
+                  setMyFleet(makeShips());
+                }}
                 aria-label="Limpar"
               >
                 <Trash2 size={14} />
               </Button>
             </div>
+            <p className="text-[10px] leading-relaxed text-muted-foreground">
+              {hasFinePointer
+                ? "Clique para posicionar o navio atual · R gira a orientação."
+                : "Toque para mirar o navio e toque de novo para fixar."}
+            </p>
             <Button
               className="w-full bg-arena-teal text-black hover:bg-arena-teal/90"
               onClick={startBattle}
@@ -214,7 +288,11 @@ export function BattleshipPractice() {
               ships={phase === "finished" ? botFleet : []}
               shots={myShots}
               onCell={(r, c) => shoot(r, c)}
-              label="Água do bot · clique para atacar"
+              label={
+                hasFinePointer
+                  ? "Água do bot · clique para atacar"
+                  : "Água do bot · toque para atacar"
+              }
               active={turn === "player" && phase === "battle"}
               disabled={turn !== "player" || phase !== "battle"}
             />

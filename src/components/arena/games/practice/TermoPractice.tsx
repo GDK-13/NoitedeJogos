@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Flame, RefreshCw } from "lucide-react";
 import { TermoBoard } from "../shared/TermoBoard";
 import { keyStatuses } from "@/lib/arena/termo";
 import { randomTermoWord } from "@/lib/arena/words";
+import { isTypingTarget } from "@/lib/arena/utils";
 import { Button } from "@/components/ui/button";
 
 interface Stats {
@@ -68,10 +69,18 @@ export function TermoPractice() {
     }
   }
 
+  const canTypeRef = useRef(!finished);
+  const submitRef = useRef(submit);
+  useEffect(() => {
+    canTypeRef.current = !finished;
+    submitRef.current = submit;
+  });
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (finished) return;
+      if (!canTypeRef.current) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
       if (/^[a-zA-Z]$/.test(event.key)) {
         event.preventDefault();
         setInput((current) => (current.length < 5 ? current + event.key.toUpperCase() : current));
@@ -80,12 +89,12 @@ export function TermoPractice() {
         setInput((current) => current.slice(0, -1));
       } else if (event.key === "Enter") {
         event.preventDefault();
-        void submit();
+        void submitRef.current();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   function newGame() {
     setWord(randomTermoWord());

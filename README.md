@@ -30,8 +30,10 @@ espectadores, ranking Elo e modo prática.
   transferir o posto de anfitrião e bloquear a sala.
 - **Chat de sala:** conversa durante o lobby e a partida, com silenciamento.
 - **Modo prática:** todos os jogos têm um modo solo para treinar sem Firebase.
-- **Responsivo:** layout mobile-first, botões de toque e teclado virtual nos jogos de
-  palavras/números.
+- **Responsivo:** layout mobile-first com controles adaptados — teclado na tela e botões
+  grandes no celular (com vibração de resposta no Android); no PC, cada jogo aceita teclado
+  físico: A-Z na Forca, setas + 1-9 no Sudoku, R gira o navio na Batalha Naval,
+  setas/espaço na Sinuca.
 - **Tema claro/escuro** com preferência salva no navegador.
 
 ## Stack
@@ -275,8 +277,9 @@ Não para começar. GitHub Pages e o plano Spark do Firebase são gratuitos. Se 
 muito, o Firebase pode cobrar por uso acima da cota.
 
 **Funciona só no celular?**
-Funciona no celular e no PC. O layout é mobile-first e os jogos de palavra/número têm
-teclado na tela.
+Funciona no celular e no PC. O layout é mobile-first, os jogos de palavra/número têm
+teclado na tela e a Batalha Naval posiciona os navios com dois toques (mirar e fixar).
+No PC, os atalhos de teclado aparecem em cada jogo.
 
 **Dá para mudar as cores/nome?**
 Sim. O tema fica em `src/app/globals.css` e os textos em `src/components/arena/HomeScreen.tsx`.

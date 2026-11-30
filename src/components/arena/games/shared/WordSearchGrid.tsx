@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { GRID_SIZE, matchedWord, selectionLine, type CellPos } from "@/lib/arena/wordsearch";
-import { hashString, clamp } from "@/lib/arena/utils";
+import { hashString, clamp, haptic } from "@/lib/arena/utils";
 import { cn } from "@/lib/utils";
 
 const CLAIM_COLORS = [
@@ -78,6 +78,7 @@ export function WordSearchGrid({
     setSelection(cells);
     const word = matchedWord(grid, words, cells);
     if (word && !claims[word]) {
+      haptic([15, 40, 15]);
       onWordFound?.(word, cells);
       setTimeout(() => setSelection(null), 900);
     } else {
@@ -145,6 +146,13 @@ export function WordSearchGrid({
           dragStart.current = null;
           dragEnd.current = null;
           moved.current = false;
+        }}
+        onPointerCancel={() => {
+          dragStart.current = null;
+          dragEnd.current = null;
+          moved.current = false;
+          tapStart.current = null;
+          setSelection(null);
         }}
       >
         {grid.flatMap((row, r) =>

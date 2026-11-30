@@ -7,6 +7,7 @@ import type { ForcaMatch, MatchResult, Room, RoomPlayer } from "@/lib/arena/type
 import { randomForcaWord } from "@/lib/arena/words";
 import { ranksFromScores } from "@/lib/arena/elo";
 import { serverNow } from "@/lib/arena/firebase";
+import { haptic, isTypingTarget } from "@/lib/arena/utils";
 import { Gallows } from "./shared/Gallows";
 import { Avatar } from "../Avatar";
 import { Timer } from "../Timer";
@@ -108,6 +109,7 @@ export function ForcaGame({
   function guessLetter(letter: string) {
     if (!me || !myTurn || roundOver) return;
     if (used.has(letter)) return;
+    haptic(match.word.includes(letter) ? 15 : [10, 30, 10]);
     void updateMatch((current) => {
       if (current.game !== "forca" || current.phase !== "playing") return;
       if (current.order[current.turnIndex] !== me.uid) return;
@@ -144,11 +146,38 @@ export function ForcaGame({
     });
   }
 
+  const canGuessRef = useRef(false);
+  const guessLetterRef = useRef(guessLetter);
+  useEffect(() => {
+    canGuessRef.current = myTurn && !roundOver && !spectator;
+    guessLetterRef.current = guessLetter;
+  });
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!canGuessRef.current) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      const letter = event.key.toUpperCase();
+      if (/^[A-Z]$/.test(letter)) {
+        event.preventDefault();
+        guessLetterRef.current(letter);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   function guessWholeWord() {
     if (!me || !myTurn || roundOver) return;
     const guess = wordGuess.trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     if (guess.length < 2) return;
     setWordGuess("");
+    haptic(
+      guess === match.word.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        ? [15, 40, 15]
+        : [10, 50, 10, 50, 10],
+    );
     void updateMatch((current) => {
       if (current.game !== "forca" || current.phase !== "playing") return;
       if (current.order[current.turnIndex] !== me.uid) return;
@@ -237,11 +266,16 @@ export function ForcaGame({
                 >
                   {myTurn ? "Sua vez" : `Vez de ${currentPlayer.name}`}
                 </span>
+                {myTurn && !roundOver ? (
+                  <span className="hidden text-[10px] text-muted-foreground/70 sm:inline">
+                    ⌨ aperte a letra no teclado
+                  </span>
+                ) : null}
               </>
             ) : null}
           </div>
 
-          <div className="grid grid-cols-9 gap-1 sm:grid-cols-13">
+          <div className="grid select-none grid-cols-7 gap-1.5 sm:grid-cols-13 sm:gap-1">
             {LETTERS.map((letter) => {
               const isRevealed = revealed.includes(letter);
               const isWrong = wrong.includes(letter);
@@ -258,13 +292,13 @@ export function ForcaGame({
                     spectator
                   }
                   className={cn(
-                    "grid aspect-square min-h-9 place-items-center rounded-lg border font-mono text-xs font-bold transition-all sm:min-h-10",
+                    "grid aspect-square min-h-11 place-items-center rounded-lg border font-mono text-sm font-bold transition-all active:scale-90 sm:min-h-10 sm:text-xs",
                     isRevealed &&
                       "border-arena-emerald/50 bg-arena-emerald/20 text-arena-emerald",
                     isWrong && "border-arena-red/30 bg-arena-red/10 text-arena-red line-through",
                     !isRevealed &&
                       !isWrong &&
-                      "border-border/60 bg-background/40 hover:border-arena-lime/50 hover:bg-arena-lime/10",
+                      "border-border/60 bg-background/40 hover:border-arena-lime/50 hover:bg-arena-lime/10 active:bg-arena-lime/20",
                     (!myTurn || roundOver || spectator) &&
                       "cursor-not-allowed opacity-50",
                   )}

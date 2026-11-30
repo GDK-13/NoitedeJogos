@@ -12,6 +12,7 @@ import {
   type SimResult,
 } from "@/lib/arena/sinuca";
 import { Button } from "@/components/ui/button";
+import { haptic, isTypingTarget } from "@/lib/arena/utils";
 import { PoolTable, PottedTray, SpinPad, type PoolAnim } from "../shared/PoolTable";
 
 export function SinucaPractice() {
@@ -56,6 +57,7 @@ export function SinucaPractice() {
       setBallInHand(true);
       return;
     }
+    haptic(12);
     const sim = simulateShot(current, {
       by: "me",
       dx: Math.cos(aimAngle),
@@ -110,11 +112,21 @@ export function SinucaPractice() {
   useEffect(() => {
     if (anim || ballInHand) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft") setAimAngle((a) => a - (e.shiftKey ? 0.0008 : 0.005));
-      else if (e.key === "ArrowRight") setAimAngle((a) => a + (e.shiftKey ? 0.0008 : 0.005));
-      else if (e.key === "ArrowUp") setPower((p) => Math.min(1, p + 0.05));
-      else if (e.key === "ArrowDown") setPower((p) => Math.max(0.02, p - 0.05));
-      else if (e.key === " " || e.key === "Enter") {
+      if (isTypingTarget(e.target)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        setAimAngle((a) => a - (e.shiftKey ? 0.0008 : 0.005));
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        setAimAngle((a) => a + (e.shiftKey ? 0.0008 : 0.005));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setPower((p) => Math.min(1, p + 0.05));
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setPower((p) => Math.max(0.02, p - 0.05));
+      } else if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
         shoot();
       }
@@ -198,11 +210,12 @@ export function SinucaPractice() {
             <button
               type="button"
               aria-label="Girar para a esquerda"
-              className="grid size-8 place-items-center rounded-lg border border-border/70 bg-background/60 text-muted-foreground transition hover:text-foreground disabled:opacity-40"
+              className="grid size-10 place-items-center rounded-lg border border-border/70 bg-background/60 text-muted-foreground transition hover:text-foreground active:scale-90 disabled:opacity-40 sm:size-8"
               disabled={Boolean(anim) || ballInHand}
               onPointerDown={() => startNudge(-1)}
               onPointerUp={stopNudge}
               onPointerLeave={stopNudge}
+              onPointerCancel={stopNudge}
             >
               <ChevronLeft size={16} />
             </button>
@@ -213,17 +226,18 @@ export function SinucaPractice() {
               value={Math.round(power * 100)}
               disabled={Boolean(anim) || ballInHand}
               onChange={(e) => setPower(Number(e.target.value) / 100)}
-              className="h-2 w-40 cursor-pointer accent-arena-lime sm:w-52"
+              className="h-2.5 w-44 cursor-pointer accent-arena-lime sm:h-2 sm:w-52"
               aria-label="Força da tacada"
             />
             <button
               type="button"
               aria-label="Girar para a direita"
-              className="grid size-8 place-items-center rounded-lg border border-border/70 bg-background/60 text-muted-foreground transition hover:text-foreground disabled:opacity-40"
+              className="grid size-10 place-items-center rounded-lg border border-border/70 bg-background/60 text-muted-foreground transition hover:text-foreground active:scale-90 disabled:opacity-40 sm:size-8"
               disabled={Boolean(anim) || ballInHand}
               onPointerDown={() => startNudge(1)}
               onPointerUp={stopNudge}
               onPointerLeave={stopNudge}
+              onPointerCancel={stopNudge}
             >
               <ChevronRight size={16} />
             </button>
@@ -273,7 +287,9 @@ export function SinucaPractice() {
 
       <p className="text-center text-[10px] text-muted-foreground">
         Arraste na mesa para mirar · ponteiro vermelho = efeito na branca · setas ‹ › ajustam fino
-        (ou teclado: ← → força ↑ ↓, espaço bate)
+        <span className="hidden sm:inline">
+          {" "}· teclado: ← → miram (Shift = fino), ↑ ↓ força, espaço bate
+        </span>
       </p>
     </div>
   );

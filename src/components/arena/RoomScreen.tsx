@@ -31,7 +31,7 @@ import type {
   VelhaMatch,
   WordSearchMatch,
 } from "@/lib/arena/types";
-import { GAME_MAP, PLAYER_RANGE, rankLabel } from "@/lib/arena/games";
+import { GAMES, GAME_MAP, PLAYER_RANGE, rankLabel } from "@/lib/arena/games";
 import { Avatar } from "./Avatar";
 import { GameIcon } from "./GameIcon";
 import { Scoreboard } from "./Scoreboard";
@@ -474,9 +474,9 @@ function LobbyPanel({
   onReady: (ready: boolean) => void;
   onCopy: () => void;
 }) {
-  const game = GAME_MAP[room.game];
+  const game = GAME_MAP[room.game] ?? GAMES[0];
   const players = Object.values(room.players ?? {});
-  const [minPlayers, maxPlayers] = PLAYER_RANGE[room.game];
+  const [minPlayers, maxPlayers] = PLAYER_RANGE[room.game] ?? [2, 12];
   const rounds = room.settings?.rounds ?? 1;
 
   return (
@@ -861,7 +861,7 @@ function ResultPanel({
   if (!result) return null;
   const ranking = [...result.ranking].sort((a, b) => b.score - a.score);
   const winners = new Set(result.winnerIds);
-  const game = GAME_MAP[room.game];
+  const game = GAME_MAP[room.game] ?? GAMES[0];
 
   return (
     <div className="glass-card overflow-hidden rounded-2xl">

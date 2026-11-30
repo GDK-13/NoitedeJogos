@@ -50,7 +50,7 @@ export function BattleshipBoard({
       </div>
       <div className="overflow-hidden rounded-xl border border-border/60 bg-background/30 p-3">
         <div
-          className="grid gap-[3px]"
+          className="grid select-none gap-[3px]"
           style={{ gridTemplateColumns: `repeat(${BOARD_SIZE}, minmax(0, 1fr))` }}
           role="grid"
           aria-label={label ?? "Tabuleiro de batalha naval"}
@@ -75,7 +75,7 @@ export function BattleshipBoard({
                   shot === true ? ", acerto" : shot === false ? ", água" : ""
                 }`}
                 className={cn(
-                  "relative aspect-square rounded-[4px] border border-white/5 transition-colors",
+                  "relative aspect-square rounded-[4px] border border-white/5 transition-all active:scale-90",
                   active && !disabled && "cursor-pointer hover:bg-arena-teal/20",
                   previewed && (preview?.valid ? "bg-arena-teal/40" : "bg-arena-red/40"),
                   !previewed &&

@@ -8,6 +8,7 @@ import { keyStatuses, termoScore } from "@/lib/arena/termo";
 import { randomTermoWord } from "@/lib/arena/words";
 import { serverNow } from "@/lib/arena/firebase";
 import { ranksFromScores } from "@/lib/arena/elo";
+import { isTypingTarget } from "@/lib/arena/utils";
 import { TermoBoard } from "./shared/TermoBoard";
 import { Avatar } from "../Avatar";
 import { Timer } from "../Timer";
@@ -90,10 +91,18 @@ export function TermoGame({
     }
   }
 
+  const canPlayRef = useRef(canPlay);
+  const submitRef = useRef(submit);
+  useEffect(() => {
+    canPlayRef.current = canPlay;
+    submitRef.current = submit;
+  });
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (!canPlay) return;
+      if (!canPlayRef.current) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
       if (/^[a-zA-Z]$/.test(event.key)) {
         event.preventDefault();
         setInput((current) => (current.length < 5 ? current + event.key.toUpperCase() : current));
@@ -102,12 +111,12 @@ export function TermoGame({
         setInput((current) => current.slice(0, -1));
       } else if (event.key === "Enter") {
         event.preventDefault();
-        void submit();
+        void submitRef.current();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   useEffect(() => {
     if (match.phase !== "playing") return;
@@ -238,6 +247,9 @@ export function TermoGame({
           ) : (
             <p className="text-xs text-muted-foreground">
               Digite uma palavra de 5 letras e aperte Enter.
+              <span className="ml-1 hidden text-[10px] text-muted-foreground/70 sm:inline">
+                ⌨ teclado do PC funciona
+              </span>
             </p>
           )
         ) : (

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Lightbulb, RotateCcw, Send } from "lucide-react";
 import { Gallows } from "../shared/Gallows";
 import { randomForcaWord } from "@/lib/arena/words";
+import { haptic, isTypingTarget } from "@/lib/arena/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -36,6 +37,7 @@ export function ForcaPractice() {
 
   function guessLetter(letter: string) {
     if (finished || used.has(letter)) return;
+    haptic(puzzle.word.includes(letter) ? 15 : [10, 30, 10]);
     if (puzzle.word.includes(letter)) {
       setRevealed((current) => [...current, letter]);
       setScore((current) => current + puzzle.word.split("").filter((c) => c === letter).length * 10);
@@ -47,10 +49,33 @@ export function ForcaPractice() {
     }
   }
 
+  const canGuessRef = useRef(false);
+  const guessLetterRef = useRef(guessLetter);
+  useEffect(() => {
+    canGuessRef.current = !finished;
+    guessLetterRef.current = guessLetter;
+  });
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!canGuessRef.current) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      const letter = event.key.toUpperCase();
+      if (/^[A-Z]$/.test(letter)) {
+        event.preventDefault();
+        guessLetterRef.current(letter);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   function guessWord() {
     if (finished) return;
     const clean = guess.trim().toUpperCase();
     if (!clean) return;
+    haptic(clean === puzzle.word ? [15, 40, 15] : [10, 50, 10, 50, 10]);
     if (clean === puzzle.word) {
       setRevealed(uniqueLetters);
       setScore((current) => current + uniqueLetters.filter((c) => !revealed.includes(c)).length * 10 + 50);
@@ -106,7 +131,7 @@ export function ForcaPractice() {
               {display}
             </p>
           </div>
-          <div className="grid grid-cols-9 gap-1 sm:[grid-template-columns:repeat(13,minmax(0,1fr))]">
+          <div className="grid select-none grid-cols-7 gap-1.5 sm:grid-cols-13 sm:gap-1">
             {LETTERS.map((letter) => {
               const isRevealed = revealed.includes(letter);
               const isWrong = wrong.includes(letter);
@@ -117,10 +142,10 @@ export function ForcaPractice() {
                   onClick={() => guessLetter(letter)}
                   disabled={finished || used.has(letter)}
                   className={cn(
-                    "grid aspect-square min-h-9 place-items-center rounded-lg border font-mono text-xs font-bold transition-all sm:min-h-10",
+                    "grid aspect-square min-h-11 place-items-center rounded-lg border font-mono text-sm font-bold transition-all active:scale-90 sm:min-h-10 sm:text-xs",
                     isRevealed && "border-arena-emerald/50 bg-arena-emerald/20 text-arena-emerald",
                     isWrong && "border-arena-red/30 bg-arena-red/10 text-arena-red line-through",
-                    !isRevealed && !isWrong && "border-border/60 bg-background/40 hover:border-arena-lime/50 hover:bg-arena-lime/10",
+                    !isRevealed && !isWrong && "border-border/60 bg-background/40 hover:border-arena-lime/50 hover:bg-arena-lime/10 active:bg-arena-lime/20",
                   )}
                 >
                   {letter}
@@ -128,6 +153,11 @@ export function ForcaPractice() {
               );
             })}
           </div>
+          {!finished ? (
+            <p className="hidden text-[10px] text-muted-foreground/70 sm:block">
+              ⌨ aperte a letra no teclado para chutar
+            </p>
+          ) : null}
           {!finished ? (
             <form
               className="flex gap-2"

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SudokuGrid, NumberPad } from "../shared/SudokuGrid";
 import { generateSudoku } from "@/lib/arena/sudoku";
+import { clamp, isTypingTarget } from "@/lib/arena/utils";
 import { cn } from "@/lib/utils";
 
 type Difficulty = "facil" | "medio" | "dificil";
@@ -66,6 +67,40 @@ export function SudokuPractice() {
 
   const filled = grid.filter((value) => value !== 0).length;
 
+  const inputRef = useRef(input);
+  const activeRef = useRef(false);
+  useEffect(() => {
+    inputRef.current = input;
+    activeRef.current = !solved;
+  });
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!activeRef.current) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      if (/^[1-9]$/.test(event.key)) {
+        event.preventDefault();
+        inputRef.current(Number(event.key));
+      } else if (event.key === "0" || event.key === "Backspace" || event.key === "Delete") {
+        event.preventDefault();
+        inputRef.current(0);
+      } else if (event.key.startsWith("Arrow")) {
+        event.preventDefault();
+        setSelected((current) => {
+          const start = current ?? 40;
+          const row = Math.floor(start / 9);
+          const col = start % 9;
+          const nextRow = clamp(row + (event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0), 0, 8);
+          const nextCol = clamp(col + (event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0), 0, 8);
+          return nextRow * 9 + nextCol;
+        });
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -116,7 +151,10 @@ export function SudokuPractice() {
           </p>
         ) : (
           <p className="text-xs text-muted-foreground">
-            Selecione uma casa e use o teclado numérico.
+            Toque numa casa e escolha o número
+            <span className="hidden text-[10px] text-muted-foreground/70 sm:inline">
+              {" "}· no PC: setas movem, 1-9 preenchem, backspace limpa
+            </span>
           </p>
         )}
         <div>

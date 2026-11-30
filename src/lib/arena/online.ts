@@ -33,7 +33,7 @@ import type {
 } from "./types";
 import { getSession, serverNow } from "./firebase";
 import { generateRoomCode, normalizeRoomCode } from "./utils";
-import { DEFAULT_ROUNDS, GAMES } from "./games";
+import { DEFAULT_ROUNDS, GAMES, isValidGame } from "./games";
 import { createMatch, maxPlayersFor } from "./matchFactory";
 import { START_RATING, eloDelta, multiplayerDeltas, ranksFromScores } from "./elo";
 
@@ -374,6 +374,7 @@ export async function joinRoom(
   const snap = await get(roomRef);
   if (!snap.exists()) throw new Error("Sala não encontrada");
   const current = normalizeRoom(snap.val() as Room);
+  if (!isPlayableRoom(current)) throw new Error("Sala inválida ou corrompida");
   if (current.banned?.includes(uid)) throw new Error("Você foi expulso desta sala");
 
   if (asSpectator) {
@@ -1146,6 +1147,25 @@ export async function sweepStaleRooms(): Promise<void> {
   }
 }
 
+/**
+ * Valida se o dado vindo do RTDB parece uma sala jogável. O banco pode
+ * conter salas antigas/corrompidas (sem jogo, sem players, sem código) e,
+ * sem esse filtro, elas quebravam a listagem da home (GAME_MAP[room.game]
+ * retornava undefined e o app caía no `game.color`).
+ */
+export function isPlayableRoom(value: unknown): value is Room {
+  if (!value || typeof value !== "object") return false;
+  const room = value as Partial<Room> & { game?: unknown };
+  return (
+    typeof room.code === "string" &&
+    room.code.length > 0 &&
+    typeof room.game === "string" &&
+    isValidGame(room.game) &&
+    room.players !== null &&
+    typeof room.players === "object"
+  );
+}
+
 export function listenPublicRooms(cb: (rooms: Room[]) => void): Unsubscribe {
   let unsubscribe: Unsubscribe = () => {};
   let sweepTimer: ReturnType<typeof setInterval> | null = null;
@@ -1159,6 +1179,7 @@ export function listenPublicRooms(cb: (rooms: Room[]) => void): Unsubscribe {
         }
         const threeHours = Date.now() - ROOM_TTL_MS;
         const rooms = Object.values(value)
+          .filter(isPlayableRoom)
           .filter(
             (room) => room && typeof room.updatedAt === "number" && room.updatedAt > threeHours,
           )

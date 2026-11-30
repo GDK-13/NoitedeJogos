@@ -2,6 +2,7 @@
 
 import { Delete, CornerDownLeft } from "lucide-react";
 import { KEYBOARD_ROWS, scoreGuess, type LetterState } from "@/lib/arena/termo";
+import { haptic } from "@/lib/arena/utils";
 import { cn } from "@/lib/utils";
 
 const STATE_CLASSES: Record<LetterState, string> = {
@@ -35,8 +36,13 @@ export function TermoBoard({
   word: string;
   compact?: boolean;
 }) {
+  function press(fn: () => void) {
+    haptic(6);
+    fn();
+  }
+
   return (
-    <div className={cn("space-y-4", compact ? "space-y-3" : "")}>
+    <div className={cn("select-none space-y-4", compact ? "space-y-3" : "")}>
       <div className="space-y-1.5">
         {Array.from({ length: maxAttempts }).map((_, rowIndex) => {
           const attempt = attempts[rowIndex];
@@ -79,8 +85,8 @@ export function TermoBoard({
               {index === 2 ? (
                 <button
                   type="button"
-                  onClick={onEnter}
-                  className="grid h-11 min-w-[58px] place-items-center rounded-md border border-border/70 bg-muted/50 px-2 text-xs font-semibold transition-colors hover:bg-muted"
+                  onClick={() => press(onEnter)}
+                  className="grid h-12 min-w-[62px] place-items-center rounded-md border border-border/70 bg-muted/50 px-2 text-xs font-semibold transition-all hover:bg-muted active:scale-95 active:bg-muted sm:h-11 sm:min-w-[58px]"
                   aria-label="Enviar tentativa"
                 >
                   <CornerDownLeft size={16} />
@@ -92,10 +98,12 @@ export function TermoBoard({
                   <button
                     key={letter}
                     type="button"
-                    onClick={() => onKey(letter)}
+                    onClick={() => press(() => onKey(letter))}
                     className={cn(
-                      "grid h-11 min-w-0 flex-1 place-items-center rounded-md border font-mono text-xs font-bold uppercase transition-colors sm:max-w-[42px]",
-                      state ? STATE_CLASSES[state] : "border-border/70 bg-muted/50 hover:bg-muted",
+                      "grid h-12 min-w-0 flex-1 place-items-center rounded-md border font-mono text-sm font-bold uppercase transition-all active:scale-90 sm:h-11 sm:max-w-[42px] sm:text-xs",
+                      state
+                        ? cn(STATE_CLASSES[state], "active:opacity-80")
+                        : "border-border/70 bg-muted/50 hover:bg-muted active:bg-muted",
                     )}
                     aria-label={`Letra ${letter}`}
                   >
@@ -106,8 +114,8 @@ export function TermoBoard({
               {index === 2 ? (
                 <button
                   type="button"
-                  onClick={onBackspace}
-                  className="grid h-11 min-w-[58px] place-items-center rounded-md border border-border/70 bg-muted/50 px-2 transition-colors hover:bg-muted"
+                  onClick={() => press(onBackspace)}
+                  className="grid h-12 min-w-[62px] place-items-center rounded-md border border-border/70 bg-muted/50 px-2 transition-all hover:bg-muted active:scale-95 active:bg-muted sm:h-11 sm:min-w-[58px]"
                   aria-label="Apagar letra"
                 >
                   <Delete size={16} />

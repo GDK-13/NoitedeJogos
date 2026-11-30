@@ -143,9 +143,13 @@
     background: rgba(190, 242, 100, 0.35);
     color: inherit;
   }
+  body {
+    overscroll-behavior-y: contain;
+  }
   button,
   [role="button"] {
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
   input,
   textarea {

@@ -24,6 +24,7 @@ import { BattleshipBoard } from "./shared/BattleshipBoard";
 import { Avatar } from "../Avatar";
 import { Button } from "@/components/ui/button";
 import { claimForfeit } from "@/lib/arena/online";
+import { haptic, isTypingTarget } from "@/lib/arena/utils";
 import { cn } from "@/lib/utils";
 
 export function BattleshipGame({
@@ -52,6 +53,16 @@ export function BattleshipGame({
   );
   const [horizontal, setHorizontal] = useState(true);
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
+  const [armed, setArmed] = useState<{ r: number; c: number } | null>(null);
+  const [hasFinePointer, setHasFinePointer] = useState(false);
+
+  useEffect(() => {
+    const query = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const update = () => setHasFinePointer(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     setFleet(
@@ -59,6 +70,7 @@ export function BattleshipGame({
     );
     setHorizontal(true);
     setHover(null);
+    setArmed(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [match.startedAt, me?.uid]);
 
@@ -84,6 +96,13 @@ export function BattleshipGame({
     };
   }
 
+  const placingActive = match.phase === "placing" && !spectator && !ready && Boolean(currentShip);
+
+  function toggleOrientation() {
+    haptic(6);
+    setHorizontal((value) => !value);
+  }
+
   async function saveFleet(nextFleet: Ship[]) {
     if (!me) return;
     setFleet(nextFleet);
@@ -96,15 +115,39 @@ export function BattleshipGame({
     });
   }
 
-  async function placeAt(r: number, c: number) {
-    if (match.phase !== "placing" || !me || spectator || !currentShip) return;
+  async function placeAt(r: number, c: number): Promise<boolean> {
+    if (match.phase !== "placing" || !me || spectator || !currentShip) return false;
     const nextFleet = JSON.parse(JSON.stringify(fleet)) as Ship[];
     const placed = placeShip(nextFleet, shipIndex, r, c, horizontal);
     if (!placed) {
       toast.error("Não cabe aqui. Tente outro lugar.");
+      return false;
+    }
+    haptic(14);
+    await saveFleet(nextFleet);
+    return true;
+  }
+
+  function tapPlace(r: number, c: number) {
+    if (!placingActive) return;
+    if (hasFinePointer) {
+      // PC com mouse: o hover já mostra o preview, um clique posiciona
+      setHover(null);
+      void placeAt(r, c);
       return;
     }
-    await saveFleet(nextFleet);
+    // Celular: 1º toque mira (mostra o preview), 2º toque no mesmo lugar fixa
+    if (armed && armed.r === r && armed.c === c) {
+      void placeAt(r, c).then((ok) => {
+        if (ok) {
+          setArmed(null);
+          setHover(null);
+        }
+      });
+    } else {
+      setArmed({ r, c });
+      haptic(6);
+    }
   }
 
   async function handleReady() {
@@ -128,6 +171,11 @@ export function BattleshipGame({
   async function shoot(r: number, c: number) {
     if (!me || spectator || match.phase !== "battle" || !myTurn) return;
     if (myShots.some((shot) => shot.r === r && shot.c === c)) return;
+    const targetUid = Object.keys(match.ships ?? {}).find((uid) => uid !== me.uid);
+    const willHit = (match.ships?.[targetUid ?? ""] ?? []).some((ship) =>
+      ship.cells.some((cell) => cell.r === r && cell.c === c),
+    );
+    haptic(willHit ? [20, 30, 20] : 8);
     const committed = await updateMatch((current) => {
       if (current.game !== "batalha" || current.phase !== "battle") return;
       if (current.turn !== me.uid) return;
@@ -187,7 +235,21 @@ export function BattleshipGame({
     toast.success("Vitória por WO confirmada.");
   }
 
-  const preview = previewFor(hover);
+  const preview = previewFor(hover ?? armed);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (match.phase !== "placing" || spectator || ready) return;
+      if (isTypingTarget(event.target)) return;
+      if (event.key === "r" || event.key === "R") {
+        event.preventDefault();
+        toggleOrientation();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.phase, spectator, ready]);
 
   return (
     <div className="space-y-4">
@@ -226,16 +288,24 @@ export function BattleshipGame({
           <div className="space-y-2">
             <BattleshipBoard
               ships={fleet}
-              onCell={(r, c) => {
-                setHover(null);
-                void placeAt(r, c);
-              }}
+              onCell={(r, c) => tapPlace(r, c)}
               onHover={setHover}
               preview={preview}
-              label="Seu tabuleiro · posicione a frota"
+              label={
+                placingActive
+                  ? hasFinePointer
+                    ? "Seu tabuleiro · clique para posicionar"
+                    : "Seu tabuleiro · toque para mirar"
+                  : "Seu tabuleiro"
+              }
               active={!spectator && !ready}
               disabled={spectator || ready || !currentShip}
             />
+            {placingActive && armed && !hasFinePointer ? (
+              <p className="text-center text-[11px] font-medium text-arena-teal">
+                Toque de novo no mesmo lugar para fixar o navio
+              </p>
+            ) : null}
           </div>
           <div className="space-y-3">
             <div className="rounded-2xl border border-border/60 bg-background/30 p-3">
@@ -272,7 +342,7 @@ export function BattleshipGame({
                     variant="outline"
                     size="sm"
                     className="flex-1"
-                    onClick={() => setHorizontal((value) => !value)}
+                    onClick={toggleOrientation}
                     disabled={!currentShip}
                   >
                     <RotateCw size={14} />
@@ -282,7 +352,11 @@ export function BattleshipGame({
                     variant="outline"
                     size="sm"
                     className="flex-1"
-                    onClick={() => void saveFleet(randomFleet())}
+                    onClick={() => {
+                      haptic(10);
+                      setArmed(null);
+                      void saveFleet(randomFleet());
+                    }}
                   >
                     <Shuffle size={14} />
                     Aleatório
@@ -290,7 +364,11 @@ export function BattleshipGame({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => void saveFleet(makeShips())}
+                    onClick={() => {
+                      haptic(8);
+                      setArmed(null);
+                      void saveFleet(makeShips());
+                    }}
                     aria-label="Limpar tabuleiro"
                   >
                     <Trash2 size={14} />
@@ -304,8 +382,9 @@ export function BattleshipGame({
                   Estou pronto
                 </Button>
                 <p className="text-[10px] leading-relaxed text-muted-foreground">
-                  Toque no tabuleiro para posicionar o navio atual. Você pode girar,
-                  embaralhar ou limpar antes de confirmar.
+                  {hasFinePointer
+                    ? "Passe o mouse e clique para posicionar o navio atual. R gira a orientação, ou use Aleatório."
+                    : "Toque no tabuleiro para mirar o navio atual e toque de novo para fixar. Gire ou embaralhe antes de confirmar."}
                 </p>
               </div>
             ) : (
@@ -338,7 +417,7 @@ export function BattleshipGame({
                 ships={spectator || match.phase === "finished" ? match.ships?.[enemyUid ?? ""] : []}
                 shots={myShots}
                 onCell={(r, c) => void shoot(r, c)}
-                label="Clique para atacar"
+                label={hasFinePointer ? "Clique para atacar" : "Toque para atacar"}
                 active={myTurn && !spectator && match.phase === "battle"}
                 disabled={!myTurn || spectator || match.phase !== "battle"}
               />

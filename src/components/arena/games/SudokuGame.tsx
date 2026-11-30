@@ -5,6 +5,7 @@ import { Eye, Trophy } from "lucide-react";
 import type { MatchResult, Room, RoomPlayer, SudokuMatch } from "@/lib/arena/types";
 import { ranksFromScores } from "@/lib/arena/elo";
 import { serverNow } from "@/lib/arena/firebase";
+import { clamp, isTypingTarget } from "@/lib/arena/utils";
 import { SudokuGrid, NumberPad } from "./shared/SudokuGrid";
 import { Avatar } from "../Avatar";
 import { Timer } from "../Timer";
@@ -121,6 +122,41 @@ export function SudokuGame({
     };
   }, [viewedState]);
 
+  const activeRef = useRef(false);
+  const inputNumberRef = useRef(inputNumber);
+  useEffect(() => {
+    activeRef.current =
+      !spectator && Boolean(me) && match.phase === "playing" && !myState?.finishedAt;
+    inputNumberRef.current = inputNumber;
+  });
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!activeRef.current) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      if (/^[1-9]$/.test(event.key)) {
+        event.preventDefault();
+        inputNumberRef.current(Number(event.key));
+      } else if (event.key === "0" || event.key === "Backspace" || event.key === "Delete") {
+        event.preventDefault();
+        inputNumberRef.current(0);
+      } else if (event.key.startsWith("Arrow")) {
+        event.preventDefault();
+        setSelected((current) => {
+          const start = current ?? 40;
+          const row = Math.floor(start / 9);
+          const col = start % 9;
+          const nextRow = clamp(row + (event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0), 0, 8);
+          const nextCol = clamp(col + (event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0), 0, 8);
+          return nextRow * 9 + nextCol;
+        });
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const roundOver = match.phase === "finished";
 
   return (
@@ -143,7 +179,10 @@ export function SudokuGame({
       {!spectator ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-muted-foreground">
-            Selecione uma casa e digite o número. Acerto +10, erro −5.
+            Selecione uma casa e escolha o número. Acerto +10, erro −5.
+          </span>
+          <span className="hidden text-[10px] text-muted-foreground/70 lg:inline">
+            ⌨ setas movem · 1-9 preenchem · backspace limpa
           </span>
           <span className="font-mono text-sm font-bold text-arena-violet">
             {myState?.score ?? 0} pts
