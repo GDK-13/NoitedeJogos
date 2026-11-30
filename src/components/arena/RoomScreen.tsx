@@ -477,6 +477,7 @@ function LobbyPanel({
   const game = GAME_MAP[room.game];
   const players = Object.values(room.players ?? {});
   const [minPlayers, maxPlayers] = PLAYER_RANGE[room.game];
+  const rounds = room.settings?.rounds ?? 1;
 
   return (
     <div className="space-y-3">
@@ -517,9 +518,7 @@ function LobbyPanel({
                     : `${minPlayers}–${maxPlayers} jogadores`}
                 </span>
                 <span className="rounded-full border border-border/60 bg-background/40 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                  {room.settings.rounds
-                    ? `${room.settings.rounds} rodada${room.settings.rounds > 1 ? "s" : ""}`
-                    : "partida única"}
+                  {rounds > 1 ? `${rounds} rodadas` : "partida única"}
                 </span>
               </div>
             </div>
@@ -625,7 +624,7 @@ function LobbyPanel({
           </div>
           <div className="rounded-lg bg-muted/30 p-2">
             <p className="text-muted-foreground">Rodadas</p>
-            <p className="font-semibold">{room.settings.rounds ?? 1}</p>
+            <p className="font-semibold">{room.settings?.rounds ?? 1}</p>
           </div>
           <div className="rounded-lg bg-muted/30 p-2">
             <p className="text-muted-foreground">Sala</p>

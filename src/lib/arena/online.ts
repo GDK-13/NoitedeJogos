@@ -31,8 +31,8 @@ import type {
 } from "./types";
 import { getSession, serverNow } from "./firebase";
 import { generateRoomCode, normalizeRoomCode } from "./utils";
-import { GAMES } from "./games";
-import { createMatch } from "./matchFactory";
+import { DEFAULT_ROUNDS, GAMES } from "./games";
+import { createMatch, maxPlayersFor } from "./matchFactory";
 import { START_RATING, eloDelta, multiplayerDeltas, ranksFromScores } from "./elo";
 
 let cachedDb: Database | null = null;
@@ -43,6 +43,26 @@ async function ensureDb(): Promise<{ db: Database; uid: string }> {
   cachedDb = session.db;
   cachedUid = session.uid;
   return { db: session.db, uid: session.uid };
+}
+
+/**
+ * O Firebase Realtime Database descarta objetos e arrays vazios ao gravar
+ * (ex.: settings: {} simplesmente não é salvo). Salas antigas ou criadas sem
+ * opções podem voltar sem esses campos — este normalizador garante que a UI
+ * sempre receba um objeto completo.
+ */
+function normalizeRoom(raw: Room): Room {
+  return {
+    ...raw,
+    maxPlayers: raw.maxPlayers ?? maxPlayersFor(raw.game),
+    minPlayers: raw.minPlayers ?? 2,
+    players: raw.players ?? {},
+    spectators: raw.spectators ?? {},
+    banned: raw.banned ?? [],
+    muted: raw.muted ?? [],
+    chat: raw.chat ?? [],
+    settings: raw.settings ?? {},
+  };
 }
 
 export function getOnlineUid(): string {
@@ -207,7 +227,7 @@ export async function joinRoom(
   const roomRef = ref(db, `rooms/${code}`);
   const snap = await get(roomRef);
   if (!snap.exists()) throw new Error("Sala não encontrada");
-  const current = snap.val() as Room;
+  const current = normalizeRoom(snap.val() as Room);
   if (current.banned?.includes(uid)) throw new Error("Você foi expulso desta sala");
 
   if (asSpectator) {
@@ -228,13 +248,13 @@ export async function joinRoom(
       } satisfies Room;
     });
     await update(ref(db, `presence/${uid}`), { room: code });
-    return (await get(roomRef)).val() as Room;
+    return normalizeRoom((await get(roomRef)).val() as Room);
   }
 
   if (current.players?.[uid]) {
     await set(ref(db, `rooms/${code}/players/${uid}/connected`), true);
     await update(ref(db, `presence/${uid}`), { room: code });
-    return (await get(roomRef)).val() as Room;
+    return normalizeRoom((await get(roomRef)).val() as Room);
   }
 
   if (current.locked) throw new Error("A sala está bloqueada pelo anfitrião");
@@ -257,7 +277,7 @@ export async function joinRoom(
   });
   await update(ref(db, `presence/${uid}`), { room: code });
   const joined = await get(roomRef);
-  return joined.val() as Room;
+  return normalizeRoom(joined.val() as Room);
 }
 
 export async function leaveRoom(code: string): Promise<void> {
@@ -298,7 +318,7 @@ export function listenRoom(code: string, cb: (room: Room | null) => void): Unsub
   ensureDb()
     .then(({ db }) => {
       unsubscribe = onValue(ref(db, `rooms/${normalizeRoomCode(code)}`), (snap) => {
-        cb(snap.exists() ? (snap.val() as Room) : null);
+        cb(snap.exists() ? normalizeRoom(snap.val() as Room) : null);
       });
     })
     .catch(() => cb(null));
@@ -308,7 +328,7 @@ export function listenRoom(code: string, cb: (room: Room | null) => void): Unsub
 export async function getRoomOnce(code: string): Promise<Room | null> {
   const { db } = await ensureDb();
   const snap = await get(ref(db, `rooms/${normalizeRoomCode(code)}`));
-  return snap.exists() ? (snap.val() as Room) : null;
+  return snap.exists() ? normalizeRoom(snap.val() as Room) : null;
 }
 
 export async function setReady(code: string, ready: boolean): Promise<void> {
@@ -333,7 +353,7 @@ export async function startGame(code: string): Promise<void> {
   const { db, uid } = await ensureDb();
   const snap = await get(ref(db, `rooms/${code}`));
   if (!snap.exists()) throw new Error("Sala não encontrada");
-  const room = snap.val() as Room;
+  const room = normalizeRoom(snap.val() as Room);
   if (room.hostId !== uid) throw new Error("Só o anfitrião pode iniciar");
   const players = Object.values(room.players ?? {});
   if (players.length < 2) throw new Error("São necessários pelo menos 2 jogadores");
@@ -354,7 +374,7 @@ export async function rematch(code: string): Promise<void> {
   const { db, uid } = await ensureDb();
   const snap = await get(ref(db, `rooms/${code}`));
   if (!snap.exists()) throw new Error("Sala não encontrada");
-  const room = snap.val() as Room;
+  const room = normalizeRoom(snap.val() as Room);
   if (room.hostId !== uid) throw new Error("Só o anfitrião pode reiniciar");
   const players = Object.values(room.players ?? {});
   if (players.length < 2) throw new Error("Jogadores insuficientes");
@@ -372,7 +392,7 @@ export async function backToLobby(code: string): Promise<void> {
   const { db, uid } = await ensureDb();
   const snap = await get(ref(db, `rooms/${code}`));
   if (!snap.exists()) return;
-  const room = snap.val() as Room;
+  const room = normalizeRoom(snap.val() as Room);
   if (room.hostId !== uid) throw new Error("Só o anfitrião pode voltar ao lobby");
   const players = Object.fromEntries(
     Object.values(room.players ?? {}).map((player) => [player.uid, { ...player, ready: false }]),
@@ -429,7 +449,7 @@ export async function claimForfeit(
   const { db } = await ensureDb();
   const snap = await get(ref(db, `rooms/${code}`));
   if (!snap.exists()) return;
-  const room = snap.val() as Room;
+  const room = normalizeRoom(snap.val() as Room);
   if (room.status !== "playing") return;
   const players = Object.values(room.players ?? {});
   if (players.length < 2) return;
@@ -464,7 +484,7 @@ export async function sendChat(
   if (!clean) return;
   const roomSnap = await get(ref(db, `rooms/${normalizeRoomCode(code)}`));
   if (roomSnap.exists()) {
-    const room = roomSnap.val() as Room;
+    const room = normalizeRoom(roomSnap.val() as Room);
     if (room.banned?.includes(uid)) throw new Error("Você foi expulso desta sala.");
     if (room.muted?.includes(uid)) {
       throw new Error("Você está silenciado pelo anfitrião.");
@@ -508,7 +528,7 @@ async function requireHost(code: string): Promise<{ db: Database; uid: string; r
   const { db, uid } = await ensureDb();
   const snap = await get(ref(db, `rooms/${code}`));
   if (!snap.exists()) throw new Error("Sala não encontrada");
-  const room = snap.val() as Room;
+  const room = normalizeRoom(snap.val() as Room);
   const me = room.players?.[uid];
   if (!me || (me.role !== "host" && me.role !== "mod")) {
     throw new Error("Sem permissão de moderação");
@@ -683,7 +703,7 @@ export async function tryFormMatch(
     };
   });
 
-  const settings: GameSettings = { rounds: game === "velha" ? 1 : 3 };
+  const settings: GameSettings = { rounds: DEFAULT_ROUNDS[game] };
   const match = createMatch(
     game,
     Object.values(players),
@@ -903,6 +923,7 @@ export function listenPublicRooms(cb: (rooms: Room[]) => void): Unsubscribe {
         const threeHours = Date.now() - 3 * 60 * 60 * 1000;
         const rooms = Object.values(value)
           .filter((room) => room && room.updatedAt > threeHours)
+          .map((room) => normalizeRoom(room))
           .filter(
             (room) =>
               room.status !== "finished" ||

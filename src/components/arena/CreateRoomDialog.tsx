@@ -64,8 +64,11 @@ export function CreateRoomDialog({
   }
 
   function handleCreate() {
-    const settings: GameSettings = {};
-    if (hasRounds) settings.rounds = rounds;
+    // Importante: nunca deixar settings vazio — o Firebase descarta objetos
+    // vazios e a sala voltaria sem o campo, quebrando a tela da sala.
+    const settings: GameSettings = {
+      rounds: hasRounds ? rounds : DEFAULT_ROUNDS[game],
+    };
     if (hasDifficulty) settings.difficulty = difficulty;
     onCreate({
       game,

@@ -90,7 +90,12 @@ export interface Room {
   banned: string[];
   muted: string[];
   chat: ChatMessage[];
-  settings: GameSettings;
+  /**
+   * Opcional porque o Firebase descarta objetos vazios ao gravar — salas
+   * criadas para jogos sem opções podem voltar sem este campo. Use sempre
+   * `room.settings?.campo` ao ler.
+   */
+  settings?: GameSettings;
   match: MatchState | null;
   result?: MatchResult | null;
   rated?: boolean;

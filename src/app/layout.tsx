@@ -8,11 +8,16 @@ import { ThemeProvider } from "@/components/arena/ThemeProvider";
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+  // Sem preload: em hospedagem estática o link de preload às vezes não é
+  // aproveitado pelo navegador (aviso de console no Firefox). A fonte continua
+  // carregando normalmente via CSS quando o texto renderiza.
+  preload: false,
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -60,16 +65,21 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR" suppressHydrationWarning>
+    <html
+      lang="pt-BR"
+      suppressHydrationWarning
+      // As variáveis de fonte precisam ficar no <html>: o preflight do Tailwind
+      // aplica --default-font-family no <html>, e antes desta correção a
+      // variável só existia no <body> — a Geist nunca era aplicada ao texto.
+      className={`${geistSans.variable} ${geistMono.variable}`}
+    >
       <head>
         <Script
           src={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/firebase-config.js`}
           strategy="beforeInteractive"
         />
       </head>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
-      >
+      <body className="antialiased bg-background text-foreground">
         <ThemeProvider>{children}</ThemeProvider>
         <Sonner position="top-center" richColors closeButton />
       </body>
