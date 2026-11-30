@@ -797,7 +797,7 @@ export function evaluateShot(
   let loseByEight = false;
   let respotted = false;
 
-  const myGroup = prev.groups[shooter] as SinucaGroup | undefined;
+  const myGroup = (prev.groups ?? {})[shooter] as SinucaGroup | undefined;
   const myRemainingBefore = myGroup ? groupRemaining(prev.balls, myGroup) : 0;
 
   const eightPotted = potted.includes(8);
@@ -854,7 +854,7 @@ export function evaluateShot(
   }
 
   /* --- atribuição de grupos --- */
-  let groups = { ...prev.groups };
+  let groups = { ...(prev.groups ?? {}) };
   let openTable = prev.openTable;
   if (!isBreak && openTable && !foul && !winnerId && !loseByEight && objectPotted.length > 0) {
     const first = objectPotted.find((n) => groupOf(n) !== "8");

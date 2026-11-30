@@ -107,8 +107,8 @@ export function WordSearchGame({
       <WordSearchGrid
         grid={match.grid}
         words={match.words}
-        placements={match.placements}
-        claims={match.claims}
+        placements={match.placements ?? {}}
+        claims={match.claims ?? {}}
         myUid={me?.uid}
         readOnly={spectator || roundOver}
         onWordFound={(word) => void handleFound(word)}

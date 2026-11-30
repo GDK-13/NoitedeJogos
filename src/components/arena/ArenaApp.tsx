@@ -18,9 +18,11 @@ import { GAME_MAP } from "@/lib/arena/games";
 import {
   applyRatings,
   backToLobby,
+  bindRoomPresence,
   clearAssignment,
   createRoom,
   demotePlayer,
+  ensureRoomConnection,
   finishRoom,
   getOnlineUid,
   getRoomOnce,
@@ -100,6 +102,20 @@ export function ArenaApp() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [view, practiceGame, roomCode]);
+
+  /* Evita que soltar/arrastar um arquivo (ex.: foto do avatar) fora do
+     campo de upload faça o navegador tentar abrir file:/// — no Firefox
+     isso derruba a página e loga "Security Error ... may not load or
+     link to file:///" no console. */
+  useEffect(() => {
+    const prevent = (event: DragEvent) => event.preventDefault();
+    window.addEventListener("dragover", prevent);
+    window.addEventListener("drop", prevent);
+    return () => {
+      window.removeEventListener("dragover", prevent);
+      window.removeEventListener("drop", prevent);
+    };
+  }, []);
 
   /* ------------------------- Online initialization ------------------------- */
 
@@ -258,6 +274,32 @@ export function ArenaApp() {
   const isSpectator = Boolean(
     room && onlineUid && !room.players?.[onlineUid] && room.spectators?.[onlineUid],
   );
+
+  /* Garante que este cliente tenha o aviso de desconexão registrado na sala
+     atual — cobre caminhos que não passam por joinRoom (partida formada pela
+     fila ranqueada, link da sala reaberto). */
+  const membership = !room || !onlineUid
+    ? "none"
+    : room.players?.[onlineUid]
+      ? "player"
+      : room.spectators?.[onlineUid]
+        ? "spectator"
+        : "none";
+  useEffect(() => {
+    if (view !== "room" || !roomCode || !onlineReady || membership === "none") return;
+    void bindRoomPresence(roomCode, membership === "spectator");
+  }, [view, roomCode, onlineReady, membership]);
+
+  /* Heartbeat: se a rede cair e voltar, o jogador pode ficar marcado como
+     desconectado no banco. A cada 30s reafirma a presença na sala. */
+  useEffect(() => {
+    if (view !== "room" || !roomCode || !onlineReady || membership !== "player") return;
+    const interval = setInterval(() => {
+      void ensureRoomConnection(roomCode);
+      void bindRoomPresence(roomCode, false);
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, [view, roomCode, onlineReady, membership]);
 
   useEffect(() => {
     if (!room || !onlineUid) return;

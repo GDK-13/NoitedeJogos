@@ -276,7 +276,7 @@ export function SinucaGame({
       {/* jogadores */}
       <div className="flex items-center justify-center gap-2">
         {players.map((p) => {
-          const group = match.groups[p.uid];
+          const group = match.groups?.[p.uid];
           const remaining = group ? groupRemaining(match.balls, group) : null;
           const active = match.turn === p.uid && !finished;
           return (
@@ -362,9 +362,9 @@ export function SinucaGame({
         {players.map((p) => (
           <div key={p.uid} className="flex flex-col items-center gap-0.5">
             <span className="font-mono text-[8px] uppercase tracking-wider text-muted-foreground">
-              {match.groups[p.uid] ?? ""}
+              {match.groups?.[p.uid] ?? ""}
             </span>
-            <PottedTray balls={match.balls} owner={match.groups[p.uid] ?? null} />
+            <PottedTray balls={match.balls} owner={match.groups?.[p.uid] ?? null} />
           </div>
         ))}
       </div>

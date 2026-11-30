@@ -3,6 +3,7 @@
 import {
   child,
   get,
+  onDisconnect,
   onValue,
   push,
   ref,
@@ -12,6 +13,7 @@ import {
   set,
   update,
   type Database,
+  type OnDisconnect,
   type Query,
   type Unsubscribe,
 } from "firebase/database";
@@ -46,27 +48,170 @@ async function ensureDb(): Promise<{ db: Database; uid: string }> {
 }
 
 /**
- * O Firebase Realtime Database descarta objetos e arrays vazios ao gravar
- * (ex.: settings: {} simplesmente não é salvo). Salas antigas ou criadas sem
- * opções podem voltar sem esses campos — este normalizador garante que a UI
- * sempre receba um objeto completo.
+ * O Firebase Realtime Database descarta objetos e arrays vazios (e valores
+ * null) ao gravar — ex.: `groups: {}` da sinuca ou `revealed: []` da forca
+ * simplesmente não são salvos. Sem este normalizador, o cliente que lesse a
+ * sala de volta receberia `match.groups === undefined` e quebraria a página
+ * inteira ("can't access property ... t.groups is undefined").
+ */
+function normalizeMatch(raw: MatchState | null): MatchState | null {
+  if (!raw || typeof raw !== "object" || !raw.game) return raw ?? null;
+  const patch: Record<string, unknown> = {};
+  switch (raw.game) {
+    case "velha":
+      if (!raw.board) patch.board = Array(9).fill("");
+      if (!raw.symbols) patch.symbols = {};
+      if (typeof raw.moves !== "number") patch.moves = 0;
+      break;
+    case "termo":
+      if (!raw.attempts) patch.attempts = {};
+      if (!raw.solved) patch.solved = {};
+      if (!raw.scores) patch.scores = {};
+      if (typeof raw.round !== "number") patch.round = 1;
+      if (typeof raw.totalRounds !== "number") patch.totalRounds = 3;
+      break;
+    case "forca":
+      if (!raw.revealed) patch.revealed = [];
+      if (!raw.wrong) patch.wrong = [];
+      if (!raw.order) patch.order = [];
+      if (!raw.scores) patch.scores = {};
+      if (typeof raw.round !== "number") patch.round = 1;
+      if (typeof raw.totalRounds !== "number") patch.totalRounds = 3;
+      break;
+    case "adedonha":
+      if (!raw.answers) patch.answers = {};
+      if (!raw.submitted) patch.submitted = {};
+      if (!raw.scores) patch.scores = {};
+      if (!raw.categories) patch.categories = [];
+      break;
+    case "batalha":
+      if (!raw.ships) patch.ships = {};
+      if (!raw.shots) patch.shots = {};
+      if (!raw.ready) patch.ready = {};
+      if (!raw.scores) patch.scores = {};
+      break;
+    case "sudoku":
+      if (!raw.players) patch.players = {};
+      if (!raw.scores) patch.scores = {};
+      break;
+    case "cacapalavras":
+      if (!raw.claims) patch.claims = {};
+      if (!raw.placements) patch.placements = {};
+      if (!raw.scores) patch.scores = {};
+      break;
+    case "sinuca":
+      if (!raw.groups) patch.groups = {};
+      if (!raw.pottedLast) patch.pottedLast = [];
+      if (!Array.isArray(raw.balls)) patch.balls = [];
+      if (raw.lastShot === undefined) patch.lastShot = null;
+      if (raw.winnerId === undefined) patch.winnerId = null;
+      if (typeof raw.shotCount !== "number") patch.shotCount = 0;
+      break;
+  }
+  return Object.keys(patch).length ? ({ ...raw, ...patch } as MatchState) : raw;
+}
+
+/**
+ * Normaliza a sala inteira: campos que o Firebase pode ter descartado e o
+ * `match` (via normalizeMatch). Também corrige o anfitrião pendente — se o
+ * hostId apontar para um jogador que saiu, o cargo passa ao jogador mais
+ * antigo ainda presente, senão ninguém conseguiria iniciar a partida.
  */
 function normalizeRoom(raw: Room): Room {
+  let players = raw.players ?? {};
+  let hostId = raw.hostId;
+  if (hostId && !players[hostId]) {
+    const first = Object.values(players).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+    if (first) {
+      hostId = first.uid;
+      players = { ...players, [first.uid]: { ...first, role: "host" } };
+    }
+  }
   return {
     ...raw,
+    hostId,
+    players,
     maxPlayers: raw.maxPlayers ?? maxPlayersFor(raw.game),
     minPlayers: raw.minPlayers ?? 2,
-    players: raw.players ?? {},
     spectators: raw.spectators ?? {},
     banned: raw.banned ?? [],
     muted: raw.muted ?? [],
     chat: raw.chat ?? [],
     settings: raw.settings ?? {},
+    match: raw.match ? normalizeMatch(raw.match) : null,
   };
 }
 
 export function getOnlineUid(): string {
   return cachedUid;
+}
+
+/* -------------------------- Presença na sala ---------------------------- */
+
+/**
+ * Hooks onDisconnect ativos para a sala atual. Ao trocar de sala (ou sair),
+ * eles são cancelados para não deixarem "jogador fantasma" para trás.
+ */
+let roomPresenceHooks: OnDisconnect[] = [];
+
+/**
+ * Registra o que acontece com este jogador na sala quando a aba fecha sem
+ * passar pelo "Sair": jogador vira `connected: false` (partida em andamento
+ * continua valendo, com opção de WO) e espectador é removido. Sem isto, a
+ * sala ficava para sempre no lobby como se a pessoa ainda estivesse lá.
+ */
+function attachRoomPresence(
+  db: Database,
+  code: string,
+  uid: string,
+  asSpectator: boolean,
+): void {
+  detachRoomPresence();
+  const target = asSpectator
+    ? ref(db, `rooms/${code}/spectators/${uid}`)
+    : ref(db, `rooms/${code}/players/${uid}/connected`);
+  const hook = onDisconnect(target);
+  hook
+    .set(asSpectator ? null : false)
+    .catch((error) => console.error("room presence", error));
+  roomPresenceHooks = [hook];
+}
+
+function detachRoomPresence(): void {
+  roomPresenceHooks.forEach((hook) => {
+    void hook.cancel().catch(() => {});
+  });
+  roomPresenceHooks = [];
+}
+
+/**
+ * Registra a presença na sala atual a partir da UI — cobre caminhos que não
+ * passam por joinRoom (partida formada pela fila ranqueada, link reaberto).
+ */
+export async function bindRoomPresence(
+  code: string,
+  asSpectator: boolean,
+): Promise<void> {
+  const { db, uid } = await ensureDb();
+  attachRoomPresence(db, normalizeRoomCode(code), uid, asSpectator);
+}
+
+/**
+ * Reconexão de rede: quando a conexão cai, o aviso de desconexão dispara
+ * (connected: false) mesmo que o socket do Firebase volte sozinhos segundos
+ * depois. Este "heartbeat" reafirma a presença enquanto a sala estiver aberta.
+ */
+export async function ensureRoomConnection(code: string): Promise<void> {
+  const { db, uid } = await ensureDb();
+  const roomCode = normalizeRoomCode(code);
+  const flagRef = ref(db, `rooms/${roomCode}/players/${uid}/connected`);
+  const snap = await get(flagRef);
+  if (snap.val() === false) {
+    await set(flagRef, true).catch(() => {});
+    await update(ref(db, `rooms/${roomCode}`), { updatedAt: Date.now() }).catch(
+      () => {},
+    );
+  }
 }
 
 /* ------------------------------- Profiles ------------------------------- */
@@ -213,6 +358,7 @@ export async function createRoom(input: CreateRoomInput): Promise<string> {
   };
   await set(ref(db, `rooms/${code}`), room);
   await update(ref(db, `presence/${uid}`), { room: code });
+  attachRoomPresence(db, code, uid, false);
   return code;
 }
 
@@ -248,12 +394,15 @@ export async function joinRoom(
       } satisfies Room;
     });
     await update(ref(db, `presence/${uid}`), { room: code });
+    attachRoomPresence(db, code, uid, true);
     return normalizeRoom((await get(roomRef)).val() as Room);
   }
 
   if (current.players?.[uid]) {
     await set(ref(db, `rooms/${code}/players/${uid}/connected`), true);
+    await update(ref(db, `rooms/${code}`), { updatedAt: Date.now() });
     await update(ref(db, `presence/${uid}`), { room: code });
+    attachRoomPresence(db, code, uid, false);
     return normalizeRoom((await get(roomRef)).val() as Room);
   }
 
@@ -276,12 +425,16 @@ export async function joinRoom(
     } satisfies Room;
   });
   await update(ref(db, `presence/${uid}`), { room: code });
+  attachRoomPresence(db, code, uid, false);
   const joined = await get(roomRef);
   return normalizeRoom(joined.val() as Room);
 }
 
 export async function leaveRoom(code: string): Promise<void> {
   const { db, uid } = await ensureDb();
+  // Cancela o onDisconnect antes de sair — sem isso, fechar a aba depois de
+  // sair recriaria o nó do jogador com connected: false (fantasma).
+  detachRoomPresence();
   await runTransaction(ref(db, `rooms/${code}`), (room) => {
     if (!room) return;
     const players: Record<string, RoomPlayer> = { ...(room.players ?? {}) };
@@ -416,11 +569,16 @@ export async function updateMatch(
     ref(db, `rooms/${normalizeRoomCode(code)}/match`),
     (current) => {
       if (!current) return;
-      const next = mutator(current as MatchState);
+      // O Firebase descarta arrays/objetos vazios ao gravar; o mutador sempre
+      // recebe o match completo (groups, revealed, claims… com fallback).
+      const base = normalizeMatch(current as MatchState) as MatchState;
+      const next = mutator(base);
       return next ?? current;
     },
   );
-  return result.snapshot.exists() ? (result.snapshot.val() as MatchState) : null;
+  return result.snapshot.exists()
+    ? (normalizeMatch(result.snapshot.val() as MatchState) as MatchState)
+    : null;
 }
 
 export async function finishRoom(
@@ -908,10 +1066,89 @@ export async function applyRatings(room: Room): Promise<MatchResult | null> {
   return result;
 }
 
-/* ------------------------------- Room list ------------------------------ */
+/* ------------------------------ Room list ------------------------------ */
+
+/** Idade máxima de uma sala no banco: 3 horas. */
+const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
+/** Sala vazia só é apagada depois deste período (evita corrida com quem está entrando). */
+const EMPTY_ROOM_GRACE_MS = 60 * 1000;
+/** Jogador desconectado em sala de espera é removido após este período. */
+const GHOST_GRACE_MS = 2 * 60 * 1000;
+
+/**
+ * Faxina best-effort executada por qualquer cliente com o lobby aberto:
+ * - remove salas com mais de 3 horas ou vazias;
+ * - em salas de espera, remove jogadores que fecharam a aba (fantasmas) e
+ *   libera a vaga que estava "ocupada".
+ * É idempotente e silenciosa — falhas não afetam ninguém.
+ */
+export async function sweepStaleRooms(): Promise<void> {
+  try {
+    const { db } = await ensureDb();
+    const snap = await get(ref(db, "rooms"));
+    if (!snap.exists()) return;
+    const value = snap.val() as Record<string, Room> | null;
+    if (!value) return;
+    const now = Date.now();
+
+    await Promise.all(
+      Object.entries(value).map(async ([code, raw]) => {
+        if (!raw || typeof raw !== "object") {
+          void remove(ref(db, `rooms/${code}`)).catch(() => {});
+          return;
+        }
+        const playerEntries = Object.entries(raw.players ?? {});
+        const spectatorCount = Object.keys(raw.spectators ?? {}).length;
+        const updatedAt = typeof raw.updatedAt === "number" ? raw.updatedAt : 0;
+
+        // 1) sala vazia (todos saíram) → apagar
+        if (!playerEntries.length && !spectatorCount) {
+          if (now - updatedAt > EMPTY_ROOM_GRACE_MS) {
+            void remove(ref(db, `rooms/${code}`)).catch(() => {});
+          }
+          return;
+        }
+
+        // 2) sala abandonada (TTL de 3h) ou nó órfão sem updatedAt → apagar
+        if (!updatedAt || now - updatedAt > ROOM_TTL_MS) {
+          void remove(ref(db, `rooms/${code}`)).catch(() => {});
+          return;
+        }
+
+        // 3) sala de espera com jogadores fantasma → liberar as vagas
+        if (
+          raw.status === "waiting" &&
+          updatedAt &&
+          now - updatedAt > GHOST_GRACE_MS
+        ) {
+          const ghosts = playerEntries
+            .filter(([, player]) => player && player.connected === false)
+            .map(([uid]) => uid);
+          if (!ghosts.length) return;
+          await Promise.all(
+            ghosts.map((uid) =>
+              remove(ref(db, `rooms/${code}/players/${uid}`)).catch(() => {}),
+            ),
+          );
+          const remaining = playerEntries.length - ghosts.length;
+          if (!remaining && !spectatorCount) {
+            void remove(ref(db, `rooms/${code}`)).catch(() => {});
+          } else {
+            void update(ref(db, `rooms/${code}`), { updatedAt: now }).catch(
+              () => {},
+            );
+          }
+        }
+      }),
+    );
+  } catch {
+    /* limpeza é best-effort */
+  }
+}
 
 export function listenPublicRooms(cb: (rooms: Room[]) => void): Unsubscribe {
   let unsubscribe: Unsubscribe = () => {};
+  let sweepTimer: ReturnType<typeof setInterval> | null = null;
   ensureDb()
     .then(({ db }) => {
       unsubscribe = onValue(ref(db, "rooms"), (snap) => {
@@ -920,22 +1157,34 @@ export function listenPublicRooms(cb: (rooms: Room[]) => void): Unsubscribe {
           cb([]);
           return;
         }
-        const threeHours = Date.now() - 3 * 60 * 60 * 1000;
+        const threeHours = Date.now() - ROOM_TTL_MS;
         const rooms = Object.values(value)
-          .filter((room) => room && room.updatedAt > threeHours)
-          .map((room) => normalizeRoom(room))
           .filter(
-            (room) =>
-              room.status !== "finished" ||
-              Object.keys(room.players ?? {}).length > 0,
+            (room) => room && typeof room.updatedAt === "number" && room.updatedAt > threeHours,
           )
+          .map((room) => normalizeRoom(room))
+          .filter((room) => {
+            const players = Object.values(room.players ?? {});
+            if (!players.length) return false;
+            // Sala encerrada não precisa de vaga no lobby.
+            if (room.status === "finished") return false;
+            // Sala viva = pelo menos um jogador com a aba aberta. Sem isto,
+            // salas abandonadas ficavam listadas por horas como "1/2".
+            return players.some((player) => player.connected !== false);
+          })
           .sort((a, b) => b.updatedAt - a.updatedAt)
           .slice(0, 24);
         cb(rooms);
       });
+      // Qualquer visitante com o lobby aberto ajuda a manter o banco arrumado.
+      void sweepStaleRooms();
+      sweepTimer = setInterval(() => void sweepStaleRooms(), 60_000);
     })
     .catch(() => cb([]));
-  return () => unsubscribe();
+  return () => {
+    unsubscribe();
+    if (sweepTimer) clearInterval(sweepTimer);
+  };
 }
 
 export async function touchPresenceRoom(code: string | null): Promise<void> {

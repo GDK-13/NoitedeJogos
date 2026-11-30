@@ -39,15 +39,19 @@ export function ForcaGame({
   }, [room]);
 
   const [wordGuess, setWordGuess] = useState("");
-  const currentPlayerUid = match.order[match.turnIndex];
+  // `revealed`/`wrong` nascem vazios e o Firebase descarta arrays vazios ao
+  // gravar — sempre leia com fallback.
+  const revealed = match.revealed ?? [];
+  const wrong = match.wrong ?? [];
+  const currentPlayerUid = (match.order ?? [])[match.turnIndex] ?? null;
   const currentPlayer = currentPlayerUid ? room.players?.[currentPlayerUid] : null;
   const myTurn = Boolean(me && currentPlayerUid === me.uid);
-  const used = new Set([...(match.revealed ?? []), ...(match.wrong ?? [])]);
+  const used = new Set([...revealed, ...wrong]);
   const roundOver = match.phase === "roundEnd" || match.phase === "finished";
   const displayWord = match.word
     .split("")
     .map((letter) =>
-      match.revealed.includes(letter) || (spectator && roundOver) || roundOver
+      revealed.includes(letter) || (spectator && roundOver) || roundOver
         ? letter
         : "_",
     )
@@ -200,9 +204,9 @@ export function ForcaGame({
 
       <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
         <div className="glass-card rounded-2xl p-3">
-          <Gallows errors={match.wrong.length} />
+          <Gallows errors={wrong.length} />
           <p className="text-center font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-            {match.wrong.length}/6 erros
+            {wrong.length}/6 erros
           </p>
         </div>
 
@@ -239,8 +243,8 @@ export function ForcaGame({
 
           <div className="grid grid-cols-9 gap-1 sm:grid-cols-13">
             {LETTERS.map((letter) => {
-              const isRevealed = match.revealed.includes(letter);
-              const isWrong = match.wrong.includes(letter);
+              const isRevealed = revealed.includes(letter);
+              const isWrong = wrong.includes(letter);
               return (
                 <button
                   key={letter}
