@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GRID_SIZE, matchedWord, selectionLine, type CellPos } from "@/lib/arena/wordsearch";
-import { hashString, clamp, haptic } from "@/lib/arena/utils";
+import { hashString, clamp, haptic, moveInGrid } from "@/lib/arena/utils";
 import { cn } from "@/lib/utils";
 
 const CLAIM_COLORS = [
@@ -38,11 +38,25 @@ export function WordSearchGrid({
   onWordFound?: (word: string, cells: CellPos[]) => void;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
+  const cellRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const dragStart = useRef<CellPos | null>(null);
   const dragEnd = useRef<CellPos | null>(null);
   const moved = useRef(false);
+  // "Âncora": início de uma palavra marcada por toque/teclado (toque, toque).
   const tapStart = useRef<CellPos | null>(null);
+  const anchorSet = useRef(false);
+  const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selection, setSelection] = useState<CellPos[] | null>(null);
+  const [anchorCell, setAnchorCell] = useState<CellPos | null>(null);
+  // Casa com foco "rolante" para o teclado (Tab entra, setas andam).
+  const [cursor, setCursor] = useState<CellPos>({ r: 0, c: 0 });
+
+  useEffect(
+    () => () => {
+      if (clearTimer.current) clearTimeout(clearTimer.current);
+    },
+    [],
+  );
 
   const claimedCells = new Map<string, { word: string; color: string; mine: boolean }>();
   Object.entries(claims).forEach(([word, claim]) => {
@@ -56,22 +70,44 @@ export function WordSearchGrid({
     });
   });
 
-  function cellFromPoint(clientX: number, clientY: number): CellPos | null {
+  /** Casa sob o ponteiro. Com `clampToGrid`, fora da grade vale a casa da borda mais próxima. */
+  function cellFromPoint(clientX: number, clientY: number, clampToGrid = false): CellPos | null {
     const node = gridRef.current;
     if (!node) return null;
     const rect = node.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return null;
+    if (!clampToGrid && (x < 0 || y < 0 || x >= rect.width || y >= rect.height)) return null;
     const c = clamp(Math.floor((x / rect.width) * GRID_SIZE), 0, GRID_SIZE - 1);
     const r = clamp(Math.floor((y / rect.height) * GRID_SIZE), 0, GRID_SIZE - 1);
     return { r, c };
+  }
+
+  function clearSelectionLater(ms: number) {
+    if (clearTimer.current) clearTimeout(clearTimer.current);
+    clearTimer.current = setTimeout(() => setSelection(null), ms);
+  }
+
+  function resetAnchor() {
+    tapStart.current = null;
+    anchorSet.current = false;
+    setAnchorCell(null);
+  }
+
+  function cancelSelection() {
+    resetAnchor();
+    dragStart.current = null;
+    dragEnd.current = null;
+    moved.current = false;
+    if (clearTimer.current) clearTimeout(clearTimer.current);
+    setSelection(null);
   }
 
   function finalize(start: CellPos | null, end: CellPos | null) {
     if (!start || !end) return;
     const cells = selectionLine(start, end);
     if (!cells) {
+      haptic(8);
       setSelection(null);
       return;
     }
@@ -80,9 +116,56 @@ export function WordSearchGrid({
     if (word && !claims[word]) {
       haptic([15, 40, 15]);
       onWordFound?.(word, cells);
-      setTimeout(() => setSelection(null), 900);
+      clearSelectionLater(900);
     } else {
-      setTimeout(() => setSelection(null), 350);
+      clearSelectionLater(350);
+    }
+  }
+
+  /** Toque/Enter numa casa: 1ª marca o início, 2ª (outra casa) fecha a palavra, repetir cancela. */
+  function activate(cell: CellPos) {
+    if (readOnly) return;
+    const start = tapStart.current;
+    if (!start || !anchorSet.current) {
+      tapStart.current = cell;
+      anchorSet.current = true;
+      setAnchorCell(cell);
+      haptic(6);
+      setSelection([cell]);
+    } else if (start.r === cell.r && start.c === cell.c) {
+      cancelSelection();
+    } else {
+      resetAnchor();
+      finalize(start, cell);
+    }
+  }
+
+  function focusCell(cell: CellPos) {
+    setCursor(cell);
+    cellRefs.current[cell.r * GRID_SIZE + cell.c]?.focus();
+    // com âncora marcada, as setas "esticam" a seleção até a casa atual
+    const start = tapStart.current;
+    if (start && anchorSet.current) {
+      const cells = selectionLine(start, cell);
+      setSelection(cells ?? [start]);
+    }
+  }
+
+  function onCellKeyDown(event: React.KeyboardEvent<HTMLSpanElement>, r: number, c: number) {
+    if (readOnly) return;
+    if (event.key.startsWith("Arrow")) {
+      event.preventDefault();
+      const next = moveInGrid(r * GRID_SIZE + c, event.key, GRID_SIZE, GRID_SIZE);
+      focusCell({ r: Math.floor(next / GRID_SIZE), c: next % GRID_SIZE });
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (!event.repeat) activate({ r, c });
+    } else if (event.key === "Escape") {
+      if (tapStart.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelSelection();
+      }
     }
   }
 
@@ -96,26 +179,25 @@ export function WordSearchGrid({
           touchAction: "none",
         }}
         role="grid"
-        aria-label="Grade do caça-palavras. Arraste sobre as letras para marcar uma palavra."
+        aria-label="Grade do caça-palavras. Arraste sobre as letras, ou toque na primeira e na última letra. Com teclado: setas andam, Enter marca o início e o fim, Esc cancela."
         onPointerDown={(event) => {
           if (readOnly) return;
           const cell = cellFromPoint(event.clientX, event.clientY);
           if (!cell) return;
           event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          if (clearTimer.current) clearTimeout(clearTimer.current);
           dragStart.current = cell;
           dragEnd.current = cell;
           moved.current = false;
-          if (!tapStart.current) tapStart.current = cell;
-          setSelection([cell]);
+          setCursor(cell);
+          if (!anchorSet.current) setSelection([cell]);
         }}
         onPointerMove={(event) => {
           if (readOnly || !dragStart.current) return;
-          const cell = cellFromPoint(event.clientX, event.clientY);
+          const cell = cellFromPoint(event.clientX, event.clientY, true);
           if (!cell) return;
-          if (
-            cell.r !== dragEnd.current?.r ||
-            cell.c !== dragEnd.current?.c
-          ) {
+          if (cell.r !== dragEnd.current?.r || cell.c !== dragEnd.current?.c) {
             moved.current = true;
           }
           dragEnd.current = cell;
@@ -123,54 +205,50 @@ export function WordSearchGrid({
           if (cells) setSelection(cells);
         }}
         onPointerUp={(event) => {
-          if (readOnly) return;
-          const cell = cellFromPoint(event.clientX, event.clientY);
+          if (readOnly || !dragStart.current) return;
+          const cell = cellFromPoint(event.clientX, event.clientY, true);
+          const start = dragStart.current;
+          dragStart.current = null;
+          dragEnd.current = null;
+          const wasDrag = moved.current;
+          moved.current = false;
           if (!cell) return;
-          if (moved.current) {
-            finalize(dragStart.current, cell);
-            tapStart.current = null;
-          } else if (tapStart.current) {
-            const start = tapStart.current;
-            if (start.r !== cell.r || start.c !== cell.c) {
-              finalize(start, cell);
-              tapStart.current = null;
-            } else {
-              setSelection([cell]);
-            }
+          if (wasDrag) {
+            resetAnchor();
+            finalize(start, cell);
+          } else {
+            // toque simples: marca o início ou fecha a palavra
+            activate(cell);
           }
-          dragStart.current = null;
-          dragEnd.current = null;
-          moved.current = false;
         }}
-        onPointerLeave={() => {
-          dragStart.current = null;
-          dragEnd.current = null;
-          moved.current = false;
-        }}
-        onPointerCancel={() => {
-          dragStart.current = null;
-          dragEnd.current = null;
-          moved.current = false;
-          tapStart.current = null;
-          setSelection(null);
-        }}
+        onPointerCancel={cancelSelection}
       >
         {grid.flatMap((row, r) =>
           row.map((letter, c) => {
             const key = `${r}-${c}`;
             const selected = selection?.some((cell) => cell.r === r && cell.c === c);
             const claim = claimedCells.get(key);
+            const isAnchor = anchorCell?.r === r && anchorCell?.c === c;
             return (
               <span
                 key={key}
+                ref={(node) => {
+                  cellRefs.current[r * GRID_SIZE + c] = node;
+                }}
                 role="gridcell"
-                aria-label={`Letra ${letter}, linha ${r + 1}, coluna ${c + 1}`}
+                tabIndex={!readOnly && cursor.r === r && cursor.c === c ? 0 : -1}
+                onFocus={() => setCursor({ r, c })}
+                onKeyDown={(event) => onCellKeyDown(event, r, c)}
+                aria-label={`Letra ${letter}, linha ${r + 1}, coluna ${c + 1}${
+                  claim ? ", palavra já encontrada" : ""
+                }${isAnchor ? ", início da palavra" : ""}`}
                 className={cn(
-                  "relative grid aspect-square place-items-center rounded-[5px] border border-white/5 font-mono text-[11px] font-bold transition-colors sm:text-sm",
+                  "relative grid aspect-square place-items-center rounded-[5px] border border-white/5 font-mono text-[11px] font-bold transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arena-lime sm:text-sm",
                   claim
                     ? "border-transparent"
                     : "bg-muted/20 text-foreground",
                   selected && !claim && "bg-arena-orange/40 text-white",
+                  isAnchor && "ring-2 ring-arena-orange",
                   claim && claim.mine && "ring-1 ring-white/30",
                 )}
                 style={

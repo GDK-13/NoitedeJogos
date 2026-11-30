@@ -122,11 +122,22 @@ export function SinucaPractice() {
         setAimAngle((a) => a + (e.shiftKey ? 0.0008 : 0.005));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setPower((p) => Math.min(1, p + 0.05));
+        setPower((p) => Math.min(1, p + (e.shiftKey ? 0.01 : 0.05)));
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        setPower((p) => Math.max(0.02, p - 0.05));
+        setPower((p) => Math.max(0.02, p - (e.shiftKey ? 0.01 : 0.05)));
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        setPower(0.02);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        setPower(1);
+      } else if (e.key === "c" || e.key === "C") {
+        e.preventDefault();
+        setSpin({ x: 0, y: 0 });
       } else if (e.key === " " || e.key === "Enter") {
+        // botão focado já dispara o clique; tecla segurada não bate duas vezes
+        if (e.repeat || e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
         shoot();
       }
@@ -166,7 +177,7 @@ export function SinucaPractice() {
 
       {ballInHand ? (
         <p className="text-center text-xs font-semibold text-arena-amber">
-          Arraste a bola branca na mesa para posicionar
+          Arraste a bola branca na mesa (ou use as setas + Enter) para posicionar
         </p>
       ) : (
         <p className="text-center text-[11px] italic text-muted-foreground/80">
@@ -288,7 +299,7 @@ export function SinucaPractice() {
       <p className="text-center text-[10px] text-muted-foreground">
         Arraste na mesa para mirar · ponteiro vermelho = efeito na branca · setas ‹ › ajustam fino
         <span className="hidden sm:inline">
-          {" "}· teclado: ← → miram (Shift = fino), ↑ ↓ força, espaço bate
+          {" "}· teclado: ← → miram, ↑ ↓ força (Shift = fino), C centraliza o efeito, espaço bate
         </span>
       </p>
     </div>

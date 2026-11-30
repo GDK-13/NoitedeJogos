@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Check, Lightbulb, RotateCcw, Send } from "lucide-react";
 import { Gallows } from "../shared/Gallows";
 import { randomForcaWord } from "@/lib/arena/words";
-import { haptic, isTypingTarget } from "@/lib/arena/utils";
+import { haptic, keepFocus } from "@/lib/arena/utils";
+import { useLetterKeyboard } from "@/lib/arena/hooks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -49,27 +50,12 @@ export function ForcaPractice() {
     }
   }
 
-  const canGuessRef = useRef(false);
-  const guessLetterRef = useRef(guessLetter);
-  useEffect(() => {
-    canGuessRef.current = !finished;
-    guessLetterRef.current = guessLetter;
+  const guessInputRef = useRef<HTMLInputElement>(null);
+  useLetterKeyboard({
+    active: !finished,
+    onLetter: guessLetter,
+    onEnter: () => guessInputRef.current?.focus(),
   });
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (!canGuessRef.current) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isTypingTarget(event.target)) return;
-      const letter = event.key.toUpperCase();
-      if (/^[A-Z]$/.test(letter)) {
-        event.preventDefault();
-        guessLetterRef.current(letter);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   function guessWord() {
     if (finished) return;
@@ -139,10 +125,11 @@ export function ForcaPractice() {
                 <button
                   key={letter}
                   type="button"
+                  onMouseDown={keepFocus}
                   onClick={() => guessLetter(letter)}
                   disabled={finished || used.has(letter)}
                   className={cn(
-                    "grid aspect-square min-h-11 place-items-center rounded-lg border font-mono text-sm font-bold transition-all active:scale-90 sm:min-h-10 sm:text-xs",
+                    "grid aspect-square min-h-11 touch-manipulation place-items-center rounded-lg border font-mono text-sm font-bold transition-all active:scale-90 sm:min-h-10 sm:text-xs",
                     isRevealed && "border-arena-emerald/50 bg-arena-emerald/20 text-arena-emerald",
                     isWrong && "border-arena-red/30 bg-arena-red/10 text-arena-red line-through",
                     !isRevealed && !isWrong && "border-border/60 bg-background/40 hover:border-arena-lime/50 hover:bg-arena-lime/10 active:bg-arena-lime/20",
@@ -155,7 +142,7 @@ export function ForcaPractice() {
           </div>
           {!finished ? (
             <p className="hidden text-[10px] text-muted-foreground/70 sm:block">
-              ⌨ aperte a letra no teclado para chutar
+              ⌨ aperte a letra para chutar · Enter arrisca a palavra
             </p>
           ) : null}
           {!finished ? (
@@ -167,8 +154,17 @@ export function ForcaPractice() {
               }}
             >
               <Input
+                ref={guessInputRef}
                 value={guess}
                 onChange={(event) => setGuess(event.target.value.toUpperCase())}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") event.currentTarget.blur();
+                }}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                enterKeyHint="send"
                 placeholder="Arriscar a palavra"
                 maxLength={20}
                 className="h-10 bg-background/50"

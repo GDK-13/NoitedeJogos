@@ -7,7 +7,8 @@ import type { ForcaMatch, MatchResult, Room, RoomPlayer } from "@/lib/arena/type
 import { randomForcaWord } from "@/lib/arena/words";
 import { ranksFromScores } from "@/lib/arena/elo";
 import { serverNow } from "@/lib/arena/firebase";
-import { haptic, isTypingTarget } from "@/lib/arena/utils";
+import { haptic, keepFocus } from "@/lib/arena/utils";
+import { useLetterKeyboard } from "@/lib/arena/hooks";
 import { Gallows } from "./shared/Gallows";
 import { Avatar } from "../Avatar";
 import { Timer } from "../Timer";
@@ -146,27 +147,12 @@ export function ForcaGame({
     });
   }
 
-  const canGuessRef = useRef(false);
-  const guessLetterRef = useRef(guessLetter);
-  useEffect(() => {
-    canGuessRef.current = myTurn && !roundOver && !spectator;
-    guessLetterRef.current = guessLetter;
+  const guessInputRef = useRef<HTMLInputElement>(null);
+  useLetterKeyboard({
+    active: myTurn && !roundOver && !spectator,
+    onLetter: guessLetter,
+    onEnter: () => guessInputRef.current?.focus(),
   });
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (!canGuessRef.current) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isTypingTarget(event.target)) return;
-      const letter = event.key.toUpperCase();
-      if (/^[A-Z]$/.test(letter)) {
-        event.preventDefault();
-        guessLetterRef.current(letter);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   function guessWholeWord() {
     if (!me || !myTurn || roundOver) return;
@@ -268,7 +254,7 @@ export function ForcaGame({
                 </span>
                 {myTurn && !roundOver ? (
                   <span className="hidden text-[10px] text-muted-foreground/70 sm:inline">
-                    ⌨ aperte a letra no teclado
+                    ⌨ aperte a letra · Enter arrisca a palavra
                   </span>
                 ) : null}
               </>
@@ -283,6 +269,7 @@ export function ForcaGame({
                 <button
                   key={letter}
                   type="button"
+                  onMouseDown={keepFocus}
                   onClick={() => guessLetter(letter)}
                   disabled={
                     !myTurn ||
@@ -292,7 +279,7 @@ export function ForcaGame({
                     spectator
                   }
                   className={cn(
-                    "grid aspect-square min-h-11 place-items-center rounded-lg border font-mono text-sm font-bold transition-all active:scale-90 sm:min-h-10 sm:text-xs",
+                    "grid aspect-square min-h-11 touch-manipulation place-items-center rounded-lg border font-mono text-sm font-bold transition-all active:scale-90 sm:min-h-10 sm:text-xs",
                     isRevealed &&
                       "border-arena-emerald/50 bg-arena-emerald/20 text-arena-emerald",
                     isWrong && "border-arena-red/30 bg-arena-red/10 text-arena-red line-through",
@@ -319,8 +306,17 @@ export function ForcaGame({
               }}
             >
               <Input
+                ref={guessInputRef}
                 value={wordGuess}
                 onChange={(event) => setWordGuess(event.target.value.toUpperCase())}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") event.currentTarget.blur();
+                }}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                enterKeyHint="send"
                 placeholder="Arriscar a palavra inteira"
                 aria-label="Arriscar palavra inteira"
                 maxLength={20}

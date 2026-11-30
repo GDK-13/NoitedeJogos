@@ -86,7 +86,7 @@ export function WordSearchPractice() {
         ) : (
           <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <Search size={13} />
-            Arraste sobre as letras. Cada palavra vale 10 pontos.
+            Arraste sobre as letras (ou toque na primeira e na última; no PC, setas + Enter). Cada palavra vale 10 pontos.
           </p>
         )}
         <div>

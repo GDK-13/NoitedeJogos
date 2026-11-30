@@ -105,6 +105,59 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Converte uma tecla física em uma letra A–Z (sem acento), ou null.
+ * "á", "Ç", "ã" viram A, C, A — assim quem digita em teclado ABNT2 com
+ * acento morto ou autocorreção não perde a jogada. Teclas mortas
+ * ("Dead"), "Process" (IME) e atalhos não geram letra.
+ */
+export function letterFromKey(event: KeyboardEvent): string | null {
+  if (event.key.length !== 1) return null;
+  const base = event.key
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+  return /^[A-Z]$/.test(base) ? base : null;
+}
+
+/**
+ * true quando o foco está em algo que já reage a Enter/Espaço sozinho
+ * (botão, link, caixa de seleção). Os jogos usam isso para não disparar
+ * a ação duas vezes: uma pelo atalho global e outra pelo clique nativo.
+ */
+export function isActivatableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target instanceof HTMLButtonElement ||
+    target instanceof HTMLAnchorElement ||
+    target.getAttribute("role") === "button" ||
+    target.getAttribute("role") === "gridcell"
+  );
+}
+
+/**
+ * Evita que o clique em um botão virtual roube o foco do jogo: assim o
+ * teclado físico continua valendo logo depois de tocar na tela, e Enter
+ * não "repete" o último botão tocado.
+ */
+export function keepFocus(event: { preventDefault: () => void }): void {
+  event.preventDefault();
+}
+
+/** Move um índice em uma grade linhas×colunas pelas setas, sem dar a volta. */
+export function moveInGrid(
+  index: number,
+  key: string,
+  rows: number,
+  cols: number,
+): number {
+  const row = Math.floor(index / cols);
+  const col = index % cols;
+  const nextRow = clamp(row + (key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0), 0, rows - 1);
+  const nextCol = clamp(col + (key === "ArrowRight" ? 1 : key === "ArrowLeft" ? -1 : 0), 0, cols - 1);
+  return nextRow * cols + nextCol;
+}
+
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

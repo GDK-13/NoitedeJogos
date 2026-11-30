@@ -29,6 +29,7 @@ export function BattleshipPractice() {
   const [horizontal, setHorizontal] = useState(true);
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
   const [armed, setArmed] = useState<{ r: number; c: number } | null>(null);
+  const [armedShot, setArmedShot] = useState<{ r: number; c: number } | null>(null);
   const [hasFinePointer, setHasFinePointer] = useState(false);
   const [turn, setTurn] = useState<"player" | "bot">("player");
   const [result, setResult] = useState<"win" | "lose" | null>(null);
@@ -120,6 +121,26 @@ export function BattleshipPractice() {
     setResult(null);
   }
 
+  function tapShoot(r: number, c: number) {
+    if (phase !== "battle" || turn !== "player" || result) return;
+    if (myShots.some((shot) => shot.r === r && shot.c === c)) return;
+    if (hasFinePointer) {
+      shoot(r, c);
+      return;
+    }
+    if (armedShot && armedShot.r === r && armedShot.c === c) {
+      setArmedShot(null);
+      shoot(r, c);
+    } else {
+      setArmedShot({ r, c });
+      haptic(6);
+    }
+  }
+
+  useEffect(() => {
+    if (turn !== "player" || phase !== "battle") setArmedShot(null);
+  }, [turn, phase]);
+
   function shoot(r: number, c: number) {
     if (phase !== "battle" || turn !== "player" || result) return;
     if (myShots.some((shot) => shot.r === r && shot.c === c)) return;
@@ -187,6 +208,13 @@ export function BattleshipPractice() {
       {phase === "placing" ? (
         <div className="grid gap-4 lg:grid-cols-[1fr_260px]">
           <div className="space-y-2">
+            <div
+              onContextMenu={(event) => {
+                if (phase !== "placing" || !currentShip || !hasFinePointer) return;
+                event.preventDefault();
+                toggleOrientation();
+              }}
+            >
             <BattleshipBoard
               ships={myFleet}
               onCell={(r, c) => tapPlace(r, c)}
@@ -199,7 +227,9 @@ export function BattleshipPractice() {
               }
               active
               disabled={!currentShip}
+              armed={!hasFinePointer ? armed : null}
             />
+            </div>
             {armed && !hasFinePointer && currentShip ? (
               <p className="text-center text-[11px] font-medium text-arena-teal">
                 Toque de novo no mesmo lugar para fixar o navio
@@ -284,10 +314,12 @@ export function BattleshipPractice() {
       ) : (
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-1">
             <BattleshipBoard
               ships={phase === "finished" ? botFleet : []}
               shots={myShots}
-              onCell={(r, c) => shoot(r, c)}
+              onCell={(r, c) => tapShoot(r, c)}
+              armed={!hasFinePointer ? armedShot : null}
               label={
                 hasFinePointer
                   ? "Água do bot · clique para atacar"
@@ -296,6 +328,26 @@ export function BattleshipPractice() {
               active={turn === "player" && phase === "battle"}
               disabled={turn !== "player" || phase !== "battle"}
             />
+            {armedShot && !hasFinePointer && turn === "player" ? (
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <p className="text-[11px] font-medium text-arena-amber">
+                  Mirando em {String.fromCharCode(65 + armedShot.c)}
+                  {armedShot.r + 1} · toque de novo para atirar
+                </p>
+                <Button
+                  size="sm"
+                  className="h-8 bg-arena-amber text-black hover:bg-arena-amber/90"
+                  onClick={() => {
+                    const target = armedShot;
+                    setArmedShot(null);
+                    shoot(target.r, target.c);
+                  }}
+                >
+                  Atirar
+                </Button>
+              </div>
+            ) : null}
+            </div>
             <BattleshipBoard
               ships={myFleet}
               shots={botShots}

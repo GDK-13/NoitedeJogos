@@ -246,11 +246,22 @@ export function SinucaGame({
         setAimAngle((a) => a + (e.shiftKey ? 0.0008 : 0.005));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setPower((p) => Math.min(1, p + 0.05));
+        setPower((p) => Math.min(1, p + (e.shiftKey ? 0.01 : 0.05)));
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        setPower((p) => Math.max(0.02, p - 0.05));
+        setPower((p) => Math.max(0.02, p - (e.shiftKey ? 0.01 : 0.05)));
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        setPower(0.02);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        setPower(1);
+      } else if (e.key === "c" || e.key === "C") {
+        e.preventDefault();
+        setSpin({ x: 0, y: 0 });
       } else if (e.key === " " || e.key === "Enter") {
+        // botão focado já dispara o clique; tecla segurada não bate duas vezes
+        if (e.repeat || e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
         void shoot();
       }
@@ -337,7 +348,7 @@ export function SinucaGame({
         ) : myTurn ? (
           match.phase === "ballInHand" ? (
             <span className="font-semibold text-arena-amber">
-              Bola na mão — arraste a branca para posicionar
+              Bola na mão — arraste a branca (ou setas + Enter) para posicionar
             </span>
           ) : (
             <span className="font-semibold text-arena-lime">Sua vez — mire e bata</span>
@@ -451,7 +462,7 @@ export function SinucaGame({
 
       <p className="text-center text-[10px] text-muted-foreground">
         Arraste na mesa para mirar · ponteiro vermelho = efeito na branca · setas ‹ › ajustam fino
-        (ou teclado: ← → força ↑ ↓, espaço bate)
+        (ou teclado: ← → miram, ↑ ↓ força, Shift = fino, C centraliza o efeito, espaço bate)
       </p>
 
       {myTurn && !finished && opponentGone ? (

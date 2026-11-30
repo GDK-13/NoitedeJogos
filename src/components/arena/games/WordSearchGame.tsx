@@ -152,7 +152,7 @@ export function WordSearchGame({
         ) : (
           <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <Search size={13} />
-            Arraste sobre as letras para marcar uma palavra.
+            Arraste sobre as letras (ou toque na primeira e na última; no PC, setas + Enter) para marcar uma palavra.
           </p>
         )}
       </div>

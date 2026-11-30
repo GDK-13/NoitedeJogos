@@ -17,6 +17,7 @@ import { Timer } from "../Timer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { focusFirstEmptyInput, handleFieldNavigation, hasFinePointerNow } from "@/lib/arena/hooks";
 
 type ResultStatus = "valid" | "dup" | "invalid" | "empty";
 
@@ -98,6 +99,7 @@ export function AdedonhaGame({
   }, [room]);
 
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const fieldsRef = useRef<HTMLDivElement>(null);
   const answersRef = useRef<Record<string, string>>({});
   const submitted = me ? Boolean(match.submitted?.[me.uid]) : false;
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -143,6 +145,14 @@ export function AdedonhaGame({
   const allFilled = match.categories.every((category) =>
     (answers[category] ?? "").trim(),
   );
+
+  // No PC, cada rodada começa com o cursor no primeiro campo vazio.
+  const canWrite = !spectator && Boolean(me) && match.phase === "writing" && !submitted;
+  useEffect(() => {
+    if (!canWrite || !hasFinePointerNow()) return;
+    const frame = requestAnimationFrame(() => focusFirstEmptyInput(fieldsRef.current));
+    return () => cancelAnimationFrame(frame);
+  }, [canWrite, match.round]);
 
   async function submit() {
     if (!me || submitted) return;
@@ -270,7 +280,16 @@ export function AdedonhaGame({
         <div className="space-y-3">
           {!spectator && me && !submitted ? (
             <>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div
+                ref={fieldsRef}
+                className="grid gap-2 sm:grid-cols-2"
+                onKeyDown={(event) =>
+                  handleFieldNavigation(event, () => {
+                    if (allFilled) void submit();
+                    else focusFirstEmptyInput(fieldsRef.current);
+                  })
+                }
+              >
                 {match.categories.map((category) => (
                   <label key={category} className="block">
                     <span className="mb-1 flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
@@ -282,6 +301,11 @@ export function AdedonhaGame({
                       onChange={(event) => updateAnswer(category, event.target.value)}
                       placeholder={`${match.letter}...`}
                       maxLength={30}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="words"
+                      spellCheck={false}
+                      enterKeyHint="next"
                       className="h-10 bg-background/50"
                       aria-label={`Resposta para ${category}`}
                     />
@@ -307,7 +331,7 @@ export function AdedonhaGame({
                   Parar!
                 </Button>
                 <span className="text-[10px] text-muted-foreground">
-                  Preencha tudo para parar o tempo.
+                  Preencha tudo para parar o tempo · Enter vai para o próximo campo (↑ ↓ também).
                 </span>
               </div>
             </>

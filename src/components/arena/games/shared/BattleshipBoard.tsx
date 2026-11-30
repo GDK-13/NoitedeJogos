@@ -1,8 +1,19 @@
 "use client";
 
+import { useRef, useState } from "react";
 import type { Ship } from "@/lib/arena/types";
 import { BOARD_SIZE, keyOf } from "@/lib/arena/battleship";
+import { moveInGrid } from "@/lib/arena/utils";
 import { cn } from "@/lib/utils";
+
+/** true quando o foco atual veio do teclado (e não de um clique/toque). */
+function isKeyboardFocus(): boolean {
+  try {
+    return document.activeElement?.matches(":focus-visible") ?? false;
+  } catch {
+    return false;
+  }
+}
 
 export function BattleshipBoard({
   ships = [],
@@ -15,6 +26,7 @@ export function BattleshipBoard({
   label,
   active,
   highlightSunk = true,
+  armed,
 }: {
   ships?: Ship[];
   shots?: { r: number; c: number; hit: boolean }[];
@@ -26,7 +38,12 @@ export function BattleshipBoard({
   label?: string;
   active?: boolean;
   highlightSunk?: boolean;
+  /** Casa "mirada" no celular (1º toque) à espera do 2º toque para confirmar. */
+  armed?: { r: number; c: number } | null;
 }) {
+  const cellRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  // Casa que recebe o foco ao apertar Tab (foco "rolante"); setas movem daqui.
+  const [cursor, setCursor] = useState(0);
   const shipCells = new Map<string, Ship>();
   ships.forEach((ship) =>
     ship.cells.forEach((cell) => shipCells.set(keyOf(cell.r, cell.c), ship)),
@@ -53,7 +70,7 @@ export function BattleshipBoard({
           className="grid select-none gap-[3px]"
           style={{ gridTemplateColumns: `repeat(${BOARD_SIZE}, minmax(0, 1fr))` }}
           role="grid"
-          aria-label={label ?? "Tabuleiro de batalha naval"}
+          aria-label={`${label ?? "Tabuleiro de batalha naval"}. Setas movem o cursor, Enter confirma.`}
         >
           {Array.from({ length: BOARD_SIZE * BOARD_SIZE }).map((_, index) => {
             const r = Math.floor(index / BOARD_SIZE);
@@ -63,19 +80,50 @@ export function BattleshipBoard({
             const shot = shotMap.get(key);
             const previewed = previewSet.has(key);
             const isSunk = ship?.sunk && highlightSunk;
+            const isArmed = armed?.r === r && armed?.c === c;
             return (
               <button
                 key={key}
+                ref={(node) => {
+                  cellRefs.current[index] = node;
+                }}
                 type="button"
-                onClick={() => onCell?.(r, c)}
+                tabIndex={cursor === index ? 0 : -1}
+                onClick={() => {
+                  setCursor(index);
+                  onCell?.(r, c);
+                }}
                 onMouseEnter={() => onHover?.({ r, c })}
                 onMouseLeave={() => onHover?.(null)}
+                onFocus={() => {
+                  setCursor(index);
+                  // Foco por teclado mostra o mesmo preview do mouse.
+                  if (isKeyboardFocus()) onHover?.({ r, c });
+                }}
+                onBlur={() => onHover?.(null)}
+                onKeyDown={(event) => {
+                  if (event.key.startsWith("Arrow")) {
+                    event.preventDefault();
+                    const next = moveInGrid(index, event.key, BOARD_SIZE, BOARD_SIZE);
+                    setCursor(next);
+                    cellRefs.current[next]?.focus();
+                  } else if (event.key === "Home" || event.key === "End") {
+                    event.preventDefault();
+                    const next =
+                      event.key === "Home"
+                        ? r * BOARD_SIZE
+                        : r * BOARD_SIZE + BOARD_SIZE - 1;
+                    setCursor(next);
+                    cellRefs.current[next]?.focus();
+                  }
+                }}
                 disabled={disabled}
-                aria-label={`Linha ${r + 1}, coluna ${c + 1}${
+                aria-label={`Coluna ${String.fromCharCode(65 + c)}, linha ${r + 1}${
                   shot === true ? ", acerto" : shot === false ? ", água" : ""
-                }`}
+                }${isArmed ? ", mirada" : ""}`}
                 className={cn(
-                  "relative aspect-square rounded-[4px] border border-white/5 transition-all active:scale-90",
+                  "relative aspect-square touch-manipulation rounded-[4px] border border-white/5 transition-all focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arena-lime active:scale-90",
+                  isArmed && "z-10 ring-2 ring-arena-amber",
                   active && !disabled && "cursor-pointer hover:bg-arena-teal/20",
                   previewed && (preview?.valid ? "bg-arena-teal/40" : "bg-arena-red/40"),
                   !previewed &&

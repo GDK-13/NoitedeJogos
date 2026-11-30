@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, RotateCcw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Timer } from "../../Timer";
 import { normalize, randomAdedonhaCategories, randomAdedonhaLetter } from "@/lib/arena/words";
 import { cn } from "@/lib/utils";
+import { focusFirstEmptyInput, handleFieldNavigation, hasFinePointerNow } from "@/lib/arena/hooks";
 
 const TOTAL_ROUNDS = 3;
 const ROUND_SECONDS = 60;
@@ -74,6 +75,13 @@ export function AdedonhaPractice() {
   }
 
   const allFilled = categories.every((category) => (answers[category] ?? "").trim());
+  const fieldsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (phase !== "writing" || !hasFinePointerNow()) return;
+    const frame = requestAnimationFrame(() => focusFirstEmptyInput(fieldsRef.current));
+    return () => cancelAnimationFrame(frame);
+  }, [phase, round]);
 
   return (
     <div className="space-y-4">
@@ -96,7 +104,16 @@ export function AdedonhaPractice() {
 
       {phase === "writing" ? (
         <div className="space-y-3">
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div
+            ref={fieldsRef}
+            className="grid gap-2 sm:grid-cols-2"
+            onKeyDown={(event) =>
+              handleFieldNavigation(event, () => {
+                if (allFilled) finishRound();
+                else focusFirstEmptyInput(fieldsRef.current);
+              })
+            }
+          >
             {categories.map((category) => (
               <label key={category} className="block">
                 <span className="mb-1 flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
@@ -110,6 +127,11 @@ export function AdedonhaPractice() {
                   }
                   placeholder={`${letter}...`}
                   maxLength={30}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="words"
+                  spellCheck={false}
+                  enterKeyHint="next"
                   className="h-10 bg-background/50"
                   aria-label={`Resposta para ${category}`}
                 />

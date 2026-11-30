@@ -54,6 +54,8 @@ export function BattleshipGame({
   const [horizontal, setHorizontal] = useState(true);
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
   const [armed, setArmed] = useState<{ r: number; c: number } | null>(null);
+  // Celular: 1º toque mira o tiro, 2º toque na mesma casa dispara (evita perder a vez por toque errado).
+  const [armedShot, setArmedShot] = useState<{ r: number; c: number } | null>(null);
   const [hasFinePointer, setHasFinePointer] = useState(false);
 
   useEffect(() => {
@@ -167,6 +169,26 @@ export function BattleshipGame({
       } satisfies BattleshipMatch;
     });
   }
+
+  function tapShoot(r: number, c: number) {
+    if (spectator || match.phase !== "battle" || !myTurn) return;
+    if (myShots.some((shot) => shot.r === r && shot.c === c)) return;
+    if (hasFinePointer) {
+      void shoot(r, c);
+      return;
+    }
+    if (armedShot && armedShot.r === r && armedShot.c === c) {
+      setArmedShot(null);
+      void shoot(r, c);
+    } else {
+      setArmedShot({ r, c });
+      haptic(6);
+    }
+  }
+
+  useEffect(() => {
+    if (!myTurn || match.phase !== "battle") setArmedShot(null);
+  }, [myTurn, match.phase]);
 
   async function shoot(r: number, c: number) {
     if (!me || spectator || match.phase !== "battle" || !myTurn) return;
@@ -286,6 +308,14 @@ export function BattleshipGame({
       {match.phase === "placing" ? (
         <div className="grid gap-4 lg:grid-cols-[1fr_260px]">
           <div className="space-y-2">
+            <div
+              onContextMenu={(event) => {
+                // clique direito gira o navio (PC)
+                if (!placingActive || !hasFinePointer) return;
+                event.preventDefault();
+                toggleOrientation();
+              }}
+            >
             <BattleshipBoard
               ships={fleet}
               onCell={(r, c) => tapPlace(r, c)}
@@ -300,7 +330,9 @@ export function BattleshipGame({
               }
               active={!spectator && !ready}
               disabled={spectator || ready || !currentShip}
+              armed={!hasFinePointer ? armed : null}
             />
+            </div>
             {placingActive && armed && !hasFinePointer ? (
               <p className="text-center text-[11px] font-medium text-arena-teal">
                 Toque de novo no mesmo lugar para fixar o navio
@@ -383,7 +415,7 @@ export function BattleshipGame({
                 </Button>
                 <p className="text-[10px] leading-relaxed text-muted-foreground">
                   {hasFinePointer
-                    ? "Passe o mouse e clique para posicionar o navio atual. R gira a orientação, ou use Aleatório."
+                    ? "Passe o mouse (ou use as setas) e clique/Enter para posicionar o navio atual. R ou clique direito gira a orientação, ou use Aleatório."
                     : "Toque no tabuleiro para mirar o navio atual e toque de novo para fixar. Gire ou embaralhe antes de confirmar."}
                 </p>
               </div>
@@ -416,11 +448,31 @@ export function BattleshipGame({
               <BattleshipBoard
                 ships={spectator || match.phase === "finished" ? match.ships?.[enemyUid ?? ""] : []}
                 shots={myShots}
-                onCell={(r, c) => void shoot(r, c)}
+                onCell={(r, c) => tapShoot(r, c)}
+                armed={!hasFinePointer ? armedShot : null}
                 label={hasFinePointer ? "Clique para atacar" : "Toque para atacar"}
                 active={myTurn && !spectator && match.phase === "battle"}
                 disabled={!myTurn || spectator || match.phase !== "battle"}
               />
+              {armedShot && !hasFinePointer && myTurn ? (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <p className="text-[11px] font-medium text-arena-amber">
+                    Mirando em {String.fromCharCode(65 + armedShot.c)}
+                    {armedShot.r + 1} · toque de novo para atirar
+                  </p>
+                  <Button
+                    size="sm"
+                    className="h-8 bg-arena-amber text-black hover:bg-arena-amber/90"
+                    onClick={() => {
+                      const target = armedShot;
+                      setArmedShot(null);
+                      void shoot(target.r, target.c);
+                    }}
+                  >
+                    Atirar
+                  </Button>
+                </div>
+              ) : null}
             </div>
             <div className="space-y-1">
               <div className="flex items-center gap-2">

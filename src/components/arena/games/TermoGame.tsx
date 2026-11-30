@@ -8,8 +8,7 @@ import { keyStatuses, termoScore } from "@/lib/arena/termo";
 import { randomTermoWord } from "@/lib/arena/words";
 import { serverNow } from "@/lib/arena/firebase";
 import { ranksFromScores } from "@/lib/arena/elo";
-import { isTypingTarget } from "@/lib/arena/utils";
-import { TermoBoard } from "./shared/TermoBoard";
+import { TermoBoard, useTermoKeyboard } from "./shared/TermoBoard";
 import { Avatar } from "../Avatar";
 import { Timer } from "../Timer";
 import { cn } from "@/lib/utils";
@@ -91,32 +90,7 @@ export function TermoGame({
     }
   }
 
-  const canPlayRef = useRef(canPlay);
-  const submitRef = useRef(submit);
-  useEffect(() => {
-    canPlayRef.current = canPlay;
-    submitRef.current = submit;
-  });
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (!canPlayRef.current) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isTypingTarget(event.target)) return;
-      if (/^[a-zA-Z]$/.test(event.key)) {
-        event.preventDefault();
-        setInput((current) => (current.length < 5 ? current + event.key.toUpperCase() : current));
-      } else if (event.key === "Backspace") {
-        event.preventDefault();
-        setInput((current) => current.slice(0, -1));
-      } else if (event.key === "Enter") {
-        event.preventDefault();
-        void submitRef.current();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useTermoKeyboard({ active: canPlay, setInput, onSubmit: () => void submit() });
 
   useEffect(() => {
     if (match.phase !== "playing") return;

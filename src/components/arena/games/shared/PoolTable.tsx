@@ -13,6 +13,7 @@ import {
   type SinucaEvent,
 } from "@/lib/arena/sinuca";
 import type { SinucaBallState } from "@/lib/arena/types";
+import { isTypingTarget } from "@/lib/arena/utils";
 
 /* --------------------------------- Som ----------------------------------- */
 
@@ -478,6 +479,46 @@ export function PoolTable({
     const my = SINUCA.H - ((e.clientY - rect.top) / s - MARGIN);
     return { x: mx, y: my };
   }, []);
+
+  /* ------------- Bola na mão pelo teclado: setas movem, Enter fixa ------------- */
+  const onPlaceRef = useRef(onPlace);
+  onPlaceRef.current = onPlace;
+  useEffect(() => {
+    if (mode !== "ballInHand") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTypingTarget(e.target)) return;
+      const st = stateRef.current;
+      const cue = st.balls.find((b) => b.n === 0 && !b.potted);
+      const from =
+        st.ghostCue ??
+        (cue ? { x: cue.x, y: cue.y } : { x: HEAD_STRING * 0.8, y: SINUCA.H / 2 });
+      if (e.key.startsWith("Arrow")) {
+        e.preventDefault();
+        const step = e.shiftKey ? 0.005 : 0.03;
+        const x = Math.min(
+          SINUCA.W - SINUCA.R,
+          Math.max(SINUCA.R, from.x + (e.key === "ArrowRight" ? step : e.key === "ArrowLeft" ? -step : 0)),
+        );
+        const y = Math.min(
+          SINUCA.H - SINUCA.R,
+          Math.max(SINUCA.R, from.y + (e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0)),
+        );
+        setGhostCue({ x, y, valid: canPlaceCue(st.balls, x, y) });
+      } else if (e.key === "Enter" || e.key === " ") {
+        if (e.repeat || e.target instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        if (canPlaceCue(st.balls, from.x, from.y)) {
+          onPlaceRef.current?.(from.x, from.y);
+          setGhostCue(null);
+        }
+      } else if (e.key === "Escape") {
+        setGhostCue(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const p = toTable(e);
