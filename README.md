@@ -10,22 +10,36 @@ espectadores, ranking Elo e modo prática.
 
 ## O que tem
 
-- **8 jogos:** Jogo da Velha (1x1), Termo, Forca, Adedonha, Batalha Naval (1x1), Sudoku,
-  Caça-Palavras e **Sinuca (1x1, 8-ball com física realista)**. Os jogos de festa aceitam
-  de 2 a 12 jogadores.
-- **Sinuca com física de verdade:** motor próprio com atrito de deslizamento/rolamento,
-  puxada (draw), acompanhar (follow), efeito lateral com throw, tabelas com restituição
-  dependente da velocidade e caçapas com bocas — a bola pode bater na boca e não cair. A
-  simulação é determinística: quem assiste vê a mesma tacada recalculada no próprio
-  navegador, sem tráfego extra no Firebase.
+- **8 jogos, todos para até 12 jogadores:** Jogo da Velha, Termo, Forca, Adedonha,
+  Batalha Naval, Sudoku, Caça-Palavras e **Sinuca (8-ball americano com física
+  realista)**.
+- **Dois formatos de partida:**
+  - **Clássico** — todos jogam juntos, pontuação acumulada (Termo, Forca,
+    Adedonha, Sudoku, Caça-Palavras) ou duelo 1x1 (Velha, Batalha, Sinuca).
+  - **Mata-mata / Battle Royale** — nos duelos (Velha, Batalha, Sinuca) com 3+
+    jogadores: duelos sequenciais, quem perde está fora, o vencedor encara o
+    próximo até sobrar um campeão. Nos jogos de festa: metade é eliminada a
+    cada rodada até restar um sobrevivente.
+- **Sinuca com regras americanas (WPA 8-ball):** mesa aberta após a quebra, grupos
+  (lisas × listradas) definidos na primeira bola encaçapada legalmente, bola na
+  mão nas faltas — atrás da linha de saída nas faltas de quebra —, a 8 na caçapa
+  na quebra volta ao spot, e vitória/derrota pela 8 corretas. Física própria com
+  atrito de deslizamento/rolamento, puxada (draw), acompanhar (follow), efeito
+  lateral com throw, tabelas com restituição dependente da velocidade e caçapas
+  com bocas — a bola pode bater na boca e não cair. A simulação é determinística:
+  quem assiste vê a mesma tacada recalculada no próprio navegador.
+- **Termo com dicionário:** a tentativa precisa ser uma palavra que existe
+  (dicionário com 700+ palavras) e dá para clicar num quadrado da linha atual
+  para editar a letra naquela posição (setas ← → movem o cursor).
 - **Salas com código:** o anfitrião cria a sala, define o jogo, o número de jogadores e se
   a partida é ranqueada. O código aparece na tela e pode ser copiado como convite.
 - **Perfil:** nome e foto de perfil (upload de imagem ou avatar rápido), salvos no
   aparelho e sincronizados com o Firebase quando o multiplayer está ativo.
 - **Ranking Elo:** cada jogo tem um rating separado. Partidas ranqueadas atualizam o Elo e
   o leaderboard. Duelos usam a fórmula clássica; jogos de festa usam a colocação.
-- **Espectadores:** qualquer pessoa pode assistir a uma partida ao vivo. Em Batalha Naval e
-  Jogo da Velha a visão mostra os dois lados.
+- **Espectadores:** qualquer pessoa pode assistir a uma partida ao vivo (com troca de
+  tabuleiro no Termo/Sudoku). No mata-mata, quem está fora do duelo atual assiste
+  até chegar sua vez.
 - **Moderação:** o anfitrião pode expulsar, silenciar no chat, promover moderadores,
   transferir o posto de anfitrião e bloquear a sala.
 - **Chat de sala:** conversa durante o lobby e a partida, com silenciamento.
@@ -216,10 +230,12 @@ Com `emulator: true`, o app conecta o Auth em `127.0.0.1:9099` e o Database em
 - **Caça-Palavras:** a mesma grade para todos. Cada palavra encontrada vale 10 e fica
   marcada com a cor de quem achou.
 - **Jogo da Velha:** três em linha. Simples e rápido, com revanche.
-- **Sinuca (8-ball):** quebra, mesa aberta até a primeira encaçapada definir lisas ou
-  listradas. Encaçapou bola do grupo, continua na mesa. Falta (branca na caçapa, bola
-  errada primeiro, nenhuma bola na tabela) dá bola na mão para o adversário. A 8 só entra
-  por último — cair antes, vitória do adversário. Na quebra, a 8 volta ao spot.
+- **Sinuca (8-ball americano/WPA):** quebra com a branca atrás da linha de saída, mesa
+  aberta até a primeira encaçapada definir lisas ou listradas. Encaçapou bola do grupo,
+  continua na mesa. Falta (branca na caçapa, bola errada primeiro, nenhuma bola na
+  tabela) dá bola na mão para o adversário — atrás da linha nas faltas de quebra.
+  A 8 só entra por último — cair antes, vitória do adversário. Na quebra, a 8 volta
+  ao spot. Com 3+ jogadores vira mata-mata: o vencedor fica na mesa.
 
 ## Moderação
 

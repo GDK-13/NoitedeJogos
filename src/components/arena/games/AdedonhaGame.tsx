@@ -11,7 +11,9 @@ import type {
 } from "@/lib/arena/types";
 import { normalize, randomAdedonhaCategories, randomAdedonhaLetter } from "@/lib/arena/words";
 import { ranksFromScores } from "@/lib/arena/elo";
+import { eliminateBottom, royaleDone, royaleRanking } from "@/lib/arena/royale";
 import { serverNow } from "@/lib/arena/firebase";
+import { Skull } from "lucide-react";
 import { Avatar } from "../Avatar";
 import { Timer } from "../Timer";
 import { Button } from "@/components/ui/button";
@@ -32,7 +34,10 @@ interface RoundResult {
 
 function computeResults(match: AdedonhaMatch, room: Room) {
   const results: RoundResult[] = [];
-  const players = Object.values(room.players ?? {});
+  const eliminated = new Set(match.eliminated ?? []);
+  const players = Object.values(room.players ?? {}).filter(
+    (p) => !eliminated.has(p.uid),
+  );
   const letter = match.letter.toLowerCase();
 
   for (const player of players) {
@@ -75,6 +80,8 @@ function computeResults(match: AdedonhaMatch, room: Room) {
   }
   return { results, scores };
 }
+
+const ROYALE_MAX_ROUNDS = 8;
 
 export function AdedonhaGame({
   room,
@@ -146,8 +153,11 @@ export function AdedonhaGame({
     (answers[category] ?? "").trim(),
   );
 
+  const royale = Boolean(match.royale || match.eliminated?.length);
   // No PC, cada rodada começa com o cursor no primeiro campo vazio.
-  const canWrite = !spectator && Boolean(me) && match.phase === "writing" && !submitted;
+  const iAmOut = Boolean(me && royale && (match.eliminated ?? []).includes(me.uid));
+  const canWrite =
+    !spectator && !iAmOut && Boolean(me) && match.phase === "writing" && !submitted;
   useEffect(() => {
     if (!canWrite || !hasFinePointerNow()) return;
     const frame = requestAnimationFrame(() => focusFirstEmptyInput(fieldsRef.current));
@@ -170,7 +180,11 @@ export function AdedonhaGame({
         answers: { ...current.answers, [me.uid]: { ...answers } },
         submitted: { ...current.submitted, [me.uid]: true },
       };
-      const playerCount = Object.keys(room.players ?? {}).length;
+      // no battle royale só contam os que ainda estão na disputa
+      const eliminated = new Set(current.eliminated ?? []);
+      const playerCount = Object.keys(room.players ?? {}).filter(
+        (uid) => !eliminated.has(uid),
+      ).length;
       if (Object.values(next.submitted).filter(Boolean).length >= playerCount) {
         const { results, scores } = computeResults(next, room);
         next.phase = "scoring";
@@ -219,6 +233,37 @@ export function AdedonhaGame({
       void (async () => {
         const committed = await updateMatch((current) => {
           if (current.game !== "adedonha" || current.phase !== "scoring") return;
+          const uids = Object.keys(current.scores);
+
+          // battle royale: elimina os últimos a cada rodada
+          if (current.royale || (current.eliminated ?? []).length) {
+            const nextEliminated = eliminateBottom(
+              current.scores,
+              current.eliminated ?? [],
+              uids,
+            );
+            if (royaleDone(nextEliminated, uids) || current.round >= ROYALE_MAX_ROUNDS) {
+              return {
+                ...current,
+                eliminated: nextEliminated,
+                phase: "finished",
+              } satisfies AdedonhaMatch;
+            }
+            const survivors = uids.filter((uid) => !nextEliminated.includes(uid));
+            return {
+              ...current,
+              eliminated: nextEliminated,
+              round: current.round + 1,
+              letter: randomAdedonhaLetter(),
+              categories: randomAdedonhaCategories(5),
+              answers: Object.fromEntries(survivors.map((uid) => [uid, {}])),
+              submitted: Object.fromEntries(survivors.map((uid) => [uid, false])),
+              phase: "writing",
+              roundEndsAt: Date.now() + 60_000,
+              roundResults: null,
+            } satisfies AdedonhaMatch;
+          }
+
           if (current.round >= current.totalRounds) {
             return { ...current, phase: "finished" } satisfies AdedonhaMatch;
           }
@@ -235,11 +280,11 @@ export function AdedonhaGame({
             ),
             phase: "writing",
             roundEndsAt: Date.now() + 60_000,
-            roundResults: undefined,
+            roundResults: null,
           } satisfies AdedonhaMatch;
         });
         if (committed?.game === "adedonha" && committed.phase === "finished") {
-          await finishRoom(buildResult(roomRef.current, committed.scores), {});
+          await finishRoom(buildResult(roomRef.current, committed), {});
         }
       })();
     }, Math.max(0, match.roundEndsAt - serverNow()) + 300);
@@ -253,10 +298,27 @@ export function AdedonhaGame({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full border border-arena-emerald/30 bg-arena-emerald/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-arena-emerald">
-            Rodada {match.round}/{match.totalRounds}
+            {royale
+              ? `Battle Royale · Rodada ${match.round}`
+              : `Rodada ${match.round}/${match.totalRounds}`}
           </span>
+          {royale ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-arena-red/30 bg-arena-red/10 px-2 py-1 font-mono text-[10px] text-arena-red">
+              <Skull size={11} />
+              {Object.keys(room.players ?? {}).filter(
+                (uid) => !(match.eliminated ?? []).includes(uid),
+              ).length}{" "}
+              na disputa
+            </span>
+          ) : null}
+          {me && royale && (match.eliminated ?? []).includes(me.uid) ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-arena-red/40 bg-arena-red/10 px-2 py-1 text-[10px] font-semibold text-arena-red">
+              <Skull size={11} />
+              Eliminado — assistindo
+            </span>
+          ) : null}
           {spectator ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-arena-teal/30 bg-arena-teal/10 px-2 py-1 text-[10px] text-arena-teal">
               <Eye size={11} />
@@ -278,7 +340,7 @@ export function AdedonhaGame({
 
       {match.phase === "writing" ? (
         <div className="space-y-3">
-          {!spectator && me && !submitted ? (
+          {!spectator && !iAmOut && me && !submitted ? (
             <>
               <div
                 ref={fieldsRef}
@@ -458,7 +520,21 @@ export function AdedonhaGame({
   );
 }
 
-function buildResult(room: Room, scores: Record<string, number>): MatchResult {
+function buildResult(room: Room, match: AdedonhaMatch): MatchResult {
+  const scores = match.scores ?? {};
+  const eliminated = match.eliminated ?? [];
+  if (eliminated.length > 0) {
+    const ranking = royaleRanking(room, scores, eliminated);
+    const winners = ranking.filter((entry) => !eliminated.includes(entry.uid));
+    return {
+      ranking,
+      winnerIds: winners.map((entry) => entry.uid),
+      summary:
+        winners.length === 1
+          ? `${winners[0].name} sobreviveu ao Battle Royale do Adedonha!`
+          : "Battle Royale encerrado.",
+    };
+  }
   const ranking = Object.values(room.players ?? {})
     .map((player) => ({
       uid: player.uid,

@@ -20,7 +20,9 @@ import {
   randomFleet,
 } from "@/lib/arena/battleship";
 import { FLEET } from "@/lib/arena/matchFactory";
+import { advanceStage, stageChampion, stageRanking } from "@/lib/arena/royale";
 import { BattleshipBoard } from "./shared/BattleshipBoard";
+import { DuelStagePanel, SpectatingDuelBadge, StageChampionHint } from "./shared/DuelStagePanel";
 import { Avatar } from "../Avatar";
 import { Button } from "@/components/ui/button";
 import { claimForfeit } from "@/lib/arena/online";
@@ -44,7 +46,21 @@ export function BattleshipGame({
   ) => Promise<BattleshipMatch | null>;
   finishRoom: (result: MatchResult, patch?: Partial<BattleshipMatch>) => Promise<void>;
 }) {
-  const myUid = me?.uid ?? Object.keys(match.ships ?? {})[0];
+  const stage = match.stage ?? null;
+  const stageQueue = stage?.queue ?? [];
+  const duelUids = stageQueue.length >= 2 ? [stageQueue[0], stageQueue[1]] : null;
+  const inDuel = Boolean(me && duelUids?.includes(me.uid));
+  const watching = spectator || (Boolean(stage) && !inDuel);
+  const isWaiting = Boolean(
+    stage && me && !spectator && !inDuel && (stage.queue ?? []).includes(me.uid),
+  );
+  const champion = stage ? stageChampion(stage) : null;
+
+  // Quem assiste vê o duelo pela visão de quem está atirando.
+  const viewAsUid = watching && duelUids
+    ? (me && duelUids.includes(me.uid) ? me.uid : match.turn)
+    : me?.uid;
+  const myUid = viewAsUid ?? Object.keys(match.ships ?? {})[0];
   const enemyUid =
     Object.keys(match.ships ?? {}).find((uid) => uid !== myUid) ??
     Object.keys(match.ships ?? {})[1];
@@ -80,14 +96,14 @@ export function BattleshipGame({
   const currentShip = shipIndex >= 0 ? fleet[shipIndex] : null;
   const ready = me ? Boolean(match.ready?.[me.uid]) : false;
   const allPlaced = fleetReady(fleet);
-  const myTurn = Boolean(me && match.turn === me.uid);
+  const myTurn = Boolean(me && !watching && match.turn === me.uid);
   const opponent = enemyUid ? room.players?.[enemyUid] : null;
   const opponentGone = Boolean(opponent && !opponent.connected);
   const myShots = match.shots?.[myUid] ?? [];
   const enemyShots = match.shots?.[enemyUid ?? ""] ?? [];
 
   function previewFor(cell: { r: number; c: number } | null) {
-    if (!cell || !currentShip || match.phase !== "placing" || spectator) return null;
+    if (!cell || !currentShip || match.phase !== "placing" || watching) return null;
     const cells = Array.from({ length: currentShip.size }, (_, i) => ({
       r: cell.r + (horizontal ? 0 : i),
       c: cell.c + (horizontal ? i : 0),
@@ -98,7 +114,7 @@ export function BattleshipGame({
     };
   }
 
-  const placingActive = match.phase === "placing" && !spectator && !ready && Boolean(currentShip);
+  const placingActive = match.phase === "placing" && !watching && !ready && Boolean(currentShip);
 
   function toggleOrientation() {
     haptic(6);
@@ -118,7 +134,7 @@ export function BattleshipGame({
   }
 
   async function placeAt(r: number, c: number): Promise<boolean> {
-    if (match.phase !== "placing" || !me || spectator || !currentShip) return false;
+    if (match.phase !== "placing" || !me || watching || !currentShip) return false;
     const nextFleet = JSON.parse(JSON.stringify(fleet)) as Ship[];
     const placed = placeShip(nextFleet, shipIndex, r, c, horizontal);
     if (!placed) {
@@ -171,7 +187,7 @@ export function BattleshipGame({
   }
 
   function tapShoot(r: number, c: number) {
-    if (spectator || match.phase !== "battle" || !myTurn) return;
+    if (watching || match.phase !== "battle" || !myTurn) return;
     if (myShots.some((shot) => shot.r === r && shot.c === c)) return;
     if (hasFinePointer) {
       void shoot(r, c);
@@ -191,7 +207,7 @@ export function BattleshipGame({
   }, [myTurn, match.phase]);
 
   async function shoot(r: number, c: number) {
-    if (!me || spectator || match.phase !== "battle" || !myTurn) return;
+    if (!me || watching || match.phase !== "battle" || !myTurn) return;
     if (myShots.some((shot) => shot.r === r && shot.c === c)) return;
     const targetUid = Object.keys(match.ships ?? {}).find((uid) => uid !== me.uid);
     const willHit = (match.ships?.[targetUid ?? ""] ?? []).some((ship) =>
@@ -232,6 +248,11 @@ export function BattleshipGame({
     });
 
     if (committed?.game === "batalha" && committed.phase === "finished") {
+      // mata-mata: o vencedor avança de duelo em vez de encerrar a partida
+      if (committed.stage && committed.stage.queue.length >= 2) {
+        await advanceAfterDuel(committed);
+        return;
+      }
       const ranking: MatchResult["ranking"] = Object.values(room.players ?? {})
         .map((player) => ({
           uid: player.uid,
@@ -251,8 +272,89 @@ export function BattleshipGame({
     }
   }
 
+  /** Mata-mata: avança a chave e monta o próximo duelo. */
+  async function advanceAfterDuel(current: BattleshipMatch) {
+    const duelCount = current.stage?.duelCount ?? 0;
+    const advanced = await updateMatch((m) => {
+      if (m.game !== "batalha" || !m.stage || (m.stage.duelCount ?? 1) !== duelCount) return;
+      if (!m.winnerId) return;
+      const next = advanceStage(m.stage, m.winnerId);
+      if (!next) return;
+      if (next.queue.length === 1) {
+        return { ...m, stage: next } satisfies BattleshipMatch;
+      }
+      return {
+        ...m,
+        stage: next,
+        phase: "placing",
+        ships: Object.fromEntries(
+          [next.queue[0], next.queue[1]].map((uid) => [uid, []]),
+        ),
+        shots: Object.fromEntries(
+          [next.queue[0], next.queue[1]].map((uid) => [uid, []]),
+        ),
+        ready: Object.fromEntries(
+          [next.queue[0], next.queue[1]].map((uid) => [uid, false]),
+        ),
+        turn: next.queue[0],
+        winnerId: null,
+        startedAt: Date.now(),
+      } satisfies BattleshipMatch;
+    });
+    if (advanced?.game === "batalha" && advanced.stage && stageChampion(advanced.stage)) {
+      await finishRoom(
+        {
+          ranking: stageRanking(room, advanced.stage),
+          winnerIds: [stageChampion(advanced.stage)!],
+          summary: `${room.players?.[stageChampion(advanced.stage)!]?.name ?? "Campeão"} venceu o mata-mata da Batalha Naval!`,
+        },
+        {},
+      );
+    }
+  }
+
   async function winByForfeit() {
     if (!me) return;
+    if (stage && inDuel && stage.queue.length >= 2) {
+      const duelCount = stage.duelCount ?? 1;
+      const advanced = await updateMatch((m) => {
+        if (m.game !== "batalha" || !m.stage || (m.stage.duelCount ?? 1) !== duelCount) return;
+        const next = advanceStage(m.stage, me.uid);
+        if (!next) return;
+        if (next.queue.length === 1) {
+          return { ...m, stage: next, phase: "finished", winnerId: me.uid } satisfies BattleshipMatch;
+        }
+        return {
+          ...m,
+          stage: next,
+          phase: "placing",
+          ships: Object.fromEntries(
+            [next.queue[0], next.queue[1]].map((uid) => [uid, []]),
+          ),
+          shots: Object.fromEntries(
+            [next.queue[0], next.queue[1]].map((uid) => [uid, []]),
+          ),
+          ready: Object.fromEntries(
+            [next.queue[0], next.queue[1]].map((uid) => [uid, false]),
+          ),
+          turn: next.queue[0],
+          winnerId: null,
+          startedAt: Date.now(),
+        } satisfies BattleshipMatch;
+      });
+      if (advanced?.game === "batalha" && advanced.stage && stageChampion(advanced.stage)) {
+        await finishRoom(
+          {
+            ranking: stageRanking(room, advanced.stage),
+            winnerIds: [stageChampion(advanced.stage)!],
+            summary: `${room.players?.[stageChampion(advanced.stage)!]?.name ?? "Campeão"} venceu o mata-mata da Batalha Naval!`,
+          },
+          {},
+        );
+      }
+      toast.success("Vitória por WO no duelo.");
+      return;
+    }
     await claimForfeit(room.code, me.uid, `${me.name} venceu por WO.`);
     toast.success("Vitória por WO confirmada.");
   }
@@ -275,6 +377,11 @@ export function BattleshipGame({
 
   return (
     <div className="space-y-4">
+      {stage ? <DuelStagePanel room={room} stage={stage} activeLabel="Duelo naval" /> : null}
+      {champion && room.players?.[champion] ? (
+        <StageChampionHint name={room.players[champion].name} />
+      ) : null}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="rounded-full border border-arena-teal/30 bg-arena-teal/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-arena-teal">
           {match.phase === "placing" ? "Posicionamento" : "Batalha"}
@@ -297,15 +404,26 @@ export function BattleshipGame({
             >
               {spectator
                 ? `Vez de ${room.players?.[match.turn]?.name ?? "..."}`
-                : myTurn
-                  ? "Sua vez de atirar"
-                  : "Aguardando o adversário"}
+                : watching
+                  ? `Vez de ${room.players?.[match.turn]?.name ?? "..."}`
+                  : myTurn
+                    ? "Sua vez de atirar"
+                    : "Aguardando o adversário"}
             </span>
           ) : null}
         </div>
       </div>
 
       {match.phase === "placing" ? (
+        watching ? (
+          <div className="space-y-4">
+            <SpectatingDuelBadge reason={spectator ? "spectator" : isWaiting ? "waiting" : "eliminated"} />
+            <p className="text-center text-xs text-muted-foreground">
+              {room.players?.[duelUids?.[0] ?? ""]?.name ?? "—"} e{" "}
+              {room.players?.[duelUids?.[1] ?? ""]?.name ?? "—"} estão posicionando as frotas.
+            </p>
+          </div>
+        ) : (
         <div className="grid gap-4 lg:grid-cols-[1fr_260px]">
           <div className="space-y-2">
             <div
@@ -328,8 +446,8 @@ export function BattleshipGame({
                     : "Seu tabuleiro · toque para mirar"
                   : "Seu tabuleiro"
               }
-              active={!spectator && !ready}
-              disabled={spectator || ready || !currentShip}
+              active={!watching && !ready}
+              disabled={watching || ready || !currentShip}
               armed={!hasFinePointer ? armed : null}
             />
             </div>
@@ -367,7 +485,7 @@ export function BattleshipGame({
               </div>
             </div>
 
-            {!spectator && !ready ? (
+            {!watching && !ready ? (
               <div className="space-y-2">
                 <div className="flex gap-2">
                   <Button
@@ -431,6 +549,7 @@ export function BattleshipGame({
             )}
           </div>
         </div>
+        )
       ) : (
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
@@ -446,13 +565,13 @@ export function BattleshipGame({
                 </span>
               </div>
               <BattleshipBoard
-                ships={spectator || match.phase === "finished" ? match.ships?.[enemyUid ?? ""] : []}
+                ships={watching || match.phase === "finished" ? match.ships?.[enemyUid ?? ""] : []}
                 shots={myShots}
                 onCell={(r, c) => tapShoot(r, c)}
                 armed={!hasFinePointer ? armedShot : null}
                 label={hasFinePointer ? "Clique para atacar" : "Toque para atacar"}
-                active={myTurn && !spectator && match.phase === "battle"}
-                disabled={!myTurn || spectator || match.phase !== "battle"}
+                active={myTurn && !watching && match.phase === "battle"}
+                disabled={!myTurn || watching || match.phase !== "battle"}
               />
               {armedShot && !hasFinePointer && myTurn ? (
                 <div className="flex items-center justify-between gap-2 pt-1">
@@ -494,7 +613,7 @@ export function BattleshipGame({
             </div>
           </div>
 
-          {match.phase === "battle" && opponentGone && !spectator ? (
+          {match.phase === "battle" && opponentGone && !watching ? (
             <div className="flex justify-center">
               <Button
                 variant="outline"

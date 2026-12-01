@@ -1,14 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Eye, Trophy } from "lucide-react";
+import { Eye, Skull, Trophy } from "lucide-react";
 import type { MatchResult, Room, RoomPlayer, SudokuMatch } from "@/lib/arena/types";
 import { ranksFromScores } from "@/lib/arena/elo";
 import { serverNow } from "@/lib/arena/firebase";
+import { generateSudoku } from "@/lib/arena/sudoku";
+import { eliminateBottom, royaleDone, royaleRanking } from "@/lib/arena/royale";
 import { SudokuGrid, NumberPad, useSudokuKeyboard, countUsed } from "./shared/SudokuGrid";
 import { Avatar } from "../Avatar";
 import { Timer } from "../Timer";
 import { cn } from "@/lib/utils";
+
+const ROUND_MS = 300_000;
+const ROYALE_MAX_ROUNDS = 5;
 
 export function SudokuGame({
   room,
@@ -34,15 +39,25 @@ export function SudokuGame({
 
   const [selected, setSelected] = useState<number | null>(null);
   const [wrongIndex, setWrongIndex] = useState<number | null>(null);
+  const [wrongValue, setWrongValue] = useState<number | null>(null);
   const [viewUid, setViewUid] = useState<string | null>(null);
+
+  const royale = Boolean(match.royale || match.eliminated?.length);
+  const eliminated = match.eliminated ?? [];
+  const allUids = Object.keys(room.players ?? {});
+  const iAmOut = Boolean(me && eliminated.includes(me.uid));
+  const canWatch = spectator || iAmOut;
 
   const myState = me ? match.players?.[me.uid] : null;
   const myGrid = myState?.grid ?? match.puzzle;
-  const viewedUid = viewUid ?? me?.uid ?? Object.keys(match.players ?? {})[0];
+  // vê o próprio tabuleiro quando é jogador; espectador vê o primeiro ativo
+  const viewedUid =
+    viewUid ?? me?.uid ?? allUids.find((uid) => !eliminated.includes(uid)) ?? allUids[0];
   const viewedState = match.players?.[viewedUid];
   const viewedGrid = viewedState?.grid ?? match.puzzle;
   const selectedValue = selected !== null ? viewedGrid[selected] : 0;
 
+  /* ------- relógio: fim do tempo encerra a rodada ------- */
   useEffect(() => {
     if (match.phase !== "playing") return;
     const interval = setInterval(() => {
@@ -52,8 +67,8 @@ export function SudokuGame({
             if (current.game !== "sudoku" || current.phase !== "playing") return;
             return { ...current, phase: "finished" } satisfies SudokuMatch;
           });
-          if (committed?.game === "sudoku") {
-            await finishRoom(buildResult(roomRef.current, committed.scores), {});
+          if (committed?.game === "sudoku" && committed.phase === "finished") {
+            await finishRoom(buildResult(roomRef.current, committed), {});
           }
         })();
       }
@@ -62,15 +77,20 @@ export function SudokuGame({
   }, [match.phase, match.endsAt, updateMatch, finishRoom]);
 
   async function inputNumber(value: number) {
-    if (!me || spectator || selected === null || match.phase !== "playing") return;
+    if (!me || canWatch || selected === null || match.phase !== "playing") return;
     if (match.puzzle[selected] !== 0) return;
     if (myState?.finishedAt) return;
     const index = selected;
     const target = value;
     const correct = target === match.solution[index];
     if (value !== 0 && !correct) {
+      // mostra o número errado piscando em vermelho na casa
       setWrongIndex(index);
-      setTimeout(() => setWrongIndex(null), 500);
+      setWrongValue(value);
+      setTimeout(() => {
+        setWrongIndex(null);
+        setWrongValue(null);
+      }, 600);
     }
     const committed = await updateMatch((current) => {
       if (current.game !== "sudoku" || current.phase !== "playing") return;
@@ -81,14 +101,20 @@ export function SudokuGame({
       let correctCount = state.correct;
       let wrongCount = state.wrong;
       if (target === 0) {
+        // apagar só devolve a casa se o próprio jogador a preencheu
         grid[index] = 0;
-      } else if (target === current.solution[index]) {
-        grid[index] = target;
-        score += 10;
-        correctCount += 1;
       } else {
-        score = Math.max(0, score - 5);
-        wrongCount += 1;
+        // não dá para digitar por cima de casa já preenchida (impede farm
+        // de pontos redigitando o mesmo número certo)
+        if (grid[index] !== 0) return;
+        if (target === current.solution[index]) {
+          grid[index] = target;
+          score += 10;
+          correctCount += 1;
+        } else {
+          score = Math.max(0, score - 5);
+          wrongCount += 1;
+        }
       }
       const solved = grid.every((cell, i) => cell === current.solution[i]);
       const next: SudokuMatch = {
@@ -100,17 +126,64 @@ export function SudokuGame({
             score,
             correct: correctCount,
             wrong: wrongCount,
-            finishedAt: solved ? Date.now() : state.finishedAt,
+            // ?? null: o Firebase descarta null e o valor voltaria undefined,
+            // o que quebraria a PRÓXIMA transação do jogo.
+            finishedAt: solved ? Date.now() : (state.finishedAt ?? null),
           },
         },
         scores: { ...current.scores, [me.uid]: solved ? score + 50 : score },
+        // no modo normal quem resolve primeiro encerra a partida; no battle
+        // royale encerra a rodada (com eliminação na transição).
         phase: solved ? "finished" : current.phase,
       };
       return next;
     });
     if (committed?.game === "sudoku" && committed.phase === "finished") {
-      await finishRoom(buildResult(roomRef.current, committed.scores), {});
+      if (royale) {
+        // battle royale: elimina e monta o próximo quebra-cabeça
+        await advanceRoyaleRound(committed);
+      } else {
+        await finishRoom(buildResult(roomRef.current, committed), {});
+      }
     }
+  }
+
+  /** Battle royale: elimina os últimos e gera novo quebra-cabeça. */
+  async function advanceRoyaleRound(current: SudokuMatch) {
+    const uids = Object.keys(current.scores);
+    const nextEliminated = eliminateBottom(current.scores, current.eliminated ?? [], uids);
+    if (royaleDone(nextEliminated, uids) || (current.royaleRound ?? 1) >= ROYALE_MAX_ROUNDS) {
+      const finished = { ...current, eliminated: nextEliminated } satisfies SudokuMatch;
+      await finishRoom(buildResult(roomRef.current, finished), {});
+      return;
+    }
+    const difficulty = current.difficulty ?? "medio";
+    const givens = difficulty === "dificil" ? 28 : difficulty === "medio" ? 33 : 38;
+    const { puzzle, solution } = generateSudoku(givens);
+    const survivors = uids.filter((uid) => !nextEliminated.includes(uid));
+    await updateMatch((m) => {
+      if (m.game !== "sudoku") return;
+      return {
+        ...m,
+        eliminated: nextEliminated,
+        royaleRound: (current.royaleRound ?? 1) + 1,
+        puzzle,
+        solution,
+        givens,
+        players: Object.fromEntries(
+          survivors.map((uid) => [
+            uid,
+            { grid: [...puzzle], score: m.players?.[uid]?.score ?? 0, correct: 0, wrong: 0, finishedAt: null },
+          ]),
+        ),
+        scores: Object.fromEntries(
+          survivors.map((uid) => [uid, m.scores?.[uid] ?? 0]),
+        ),
+        endsAt: Date.now() + ROUND_MS,
+        phase: "playing",
+      } satisfies SudokuMatch;
+    });
+    setSelected(null);
   }
 
   const progress = useMemo(() => {
@@ -122,7 +195,7 @@ export function SudokuGame({
   }, [viewedState]);
 
   useSudokuKeyboard({
-    active: !spectator && Boolean(me) && match.phase === "playing" && !myState?.finishedAt,
+    active: !canWatch && Boolean(me) && match.phase === "playing" && !myState?.finishedAt,
     onNumber: (value) => void inputNumber(value),
     setSelected,
   });
@@ -132,21 +205,27 @@ export function SudokuGame({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="rounded-full border border-arena-violet/30 bg-arena-violet/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-arena-violet">
-          Sudoku · {match.givens} dadas
-        </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-arena-violet/30 bg-arena-violet/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-arena-violet">
+            {royale ? `Battle Royale · desafio ${match.royaleRound ?? 1}` : `Sudoku · ${match.givens} dadas`}
+          </span>
           {spectator ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-arena-teal/30 bg-arena-teal/10 px-2 py-1 text-[10px] text-arena-teal">
               <Eye size={11} />
               Espectador
             </span>
           ) : null}
-          {!roundOver ? <Timer target={match.endsAt} /> : null}
+          {iAmOut ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-arena-red/40 bg-arena-red/10 px-2 py-1 text-[10px] font-semibold text-arena-red">
+              <Skull size={11} />
+              Eliminado — assistindo
+            </span>
+          ) : null}
         </div>
+        {!roundOver ? <Timer target={match.endsAt} /> : null}
       </div>
 
-      {!spectator ? (
+      {!canWatch ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-muted-foreground">
             Selecione uma casa e escolha o número. Acerto +10, erro −5.
@@ -170,6 +249,7 @@ export function SudokuGame({
                 viewedUid === player.uid
                   ? "border-arena-violet/50 bg-arena-violet/10 text-arena-violet"
                   : "border-border/60 bg-background/40 text-muted-foreground",
+                eliminated.includes(player.uid) && "opacity-40 line-through",
               )}
             >
               <Avatar avatar={player.avatar} name={player.name} size={16} />
@@ -182,20 +262,26 @@ export function SudokuGame({
       <SudokuGrid
         grid={viewedGrid}
         givens={match.puzzle}
-        selected={spectator ? null : selected}
+        selected={!canWatch ? selected : null}
         onSelect={(index) => {
-          if (spectator) return;
+          if (canWatch) return;
           setSelected(index);
         }}
-        disabled={spectator || roundOver}
-        wrongIndex={spectator ? null : wrongIndex}
+        disabled={canWatch || roundOver}
+        wrongIndex={!canWatch ? wrongIndex : null}
+        wrongValue={!canWatch ? wrongValue : null}
         highlightValue={selectedValue || null}
       />
 
-      {!spectator && !roundOver ? (
+      {!canWatch && !roundOver ? (
         <NumberPad
           onNumber={(value) => void inputNumber(value)}
-          disabled={selected === null || match.puzzle[selected] !== 0 || Boolean(myState?.finishedAt)}
+          disabled={
+            selected === null ||
+            match.puzzle[selected] !== 0 ||
+            myGrid[selected] !== 0 ||
+            Boolean(myState?.finishedAt)
+          }
           usedCount={countUsed(myGrid)}
         />
       ) : null}
@@ -214,19 +300,26 @@ export function SudokuGame({
             .sort((a, b) => (match.scores?.[b.uid] ?? 0) - (match.scores?.[a.uid] ?? 0))
             .map((player) => {
               const state = match.players?.[player.uid];
+              const out = eliminated.includes(player.uid);
               return (
                 <div
                   key={player.uid}
-                  className="flex items-center gap-1.5 rounded-lg bg-muted/40 px-2 py-1.5"
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-lg bg-muted/40 px-2 py-1.5",
+                    out && "opacity-40",
+                  )}
                 >
                   <Avatar avatar={player.avatar} name={player.name} size={20} />
                   <div className="min-w-0">
-                    <p className="truncate text-[11px]">{player.name}</p>
+                    <p className={cn("truncate text-[11px]", out && "line-through")}>
+                      {player.name}
+                    </p>
                     <p className="font-mono text-[9px] text-muted-foreground">
                       {state?.grid.filter((value) => value !== 0).length ?? 0}/81
                       {state?.wrong ? ` · ${state.wrong} erros` : ""}
                     </p>
                   </div>
+                  {out ? <Skull size={10} className="shrink-0 text-arena-red" /> : null}
                   <span className="ml-auto font-mono text-[11px] font-bold text-arena-violet">
                     {match.scores?.[player.uid] ?? 0}
                   </span>
@@ -239,14 +332,32 @@ export function SudokuGame({
       {roundOver ? (
         <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
           <Trophy size={14} className="text-arena-amber" />
-          Partida encerrada. Confira o resultado.
+          {royale
+            ? iAmOut
+              ? "Você foi eliminado."
+              : "Próximo desafio vindo aí..."
+            : "Partida encerrada. Confira o resultado."}
         </div>
       ) : null}
     </div>
   );
 }
 
-function buildResult(room: Room, scores: Record<string, number>): MatchResult {
+function buildResult(room: Room, match: SudokuMatch): MatchResult {
+  const scores = match.scores ?? {};
+  const eliminated = match.eliminated ?? [];
+  if (eliminated.length > 0) {
+    const ranking = royaleRanking(room, scores, eliminated);
+    const winners = ranking.filter((entry) => !eliminated.includes(entry.uid));
+    return {
+      ranking,
+      winnerIds: winners.map((entry) => entry.uid),
+      summary:
+        winners.length === 1
+          ? `${winners[0].name} sobreviveu ao Battle Royale do Sudoku!`
+          : "Battle Royale encerrado.",
+    };
+  }
   const ranking = Object.values(room.players ?? {})
     .map((player) => ({
       uid: player.uid,

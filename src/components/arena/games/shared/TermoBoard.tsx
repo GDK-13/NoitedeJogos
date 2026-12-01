@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Dispatch, SetStateAction } from "react";
 import { Delete, CornerDownLeft } from "lucide-react";
 import { KEYBOARD_ROWS, scoreGuess, type LetterState } from "@/lib/arena/termo";
 import { haptic, isActivatableTarget, isTypingTarget, keepFocus, letterFromKey } from "@/lib/arena/utils";
@@ -9,24 +8,31 @@ import { cn } from "@/lib/utils";
 
 /**
  * Teclado físico do Termo (online e prática): letras (com ou sem acento),
- * Backspace apaga, Enter envia. Segurar letra ou Enter não repete.
+ * Backspace apaga, Delete apaga na frente, setas ← → movem o cursor, Enter
+ * envia. Segurar tecla não repete.
  */
 export function useTermoKeyboard({
   active,
   wordLength = 5,
-  setInput,
-  onSubmit,
+  onLetter,
+  onBackspace,
+  onDelete,
+  onCursorMove,
+  onEnter,
 }: {
   active: boolean;
   wordLength?: number;
-  setInput: Dispatch<SetStateAction<string>>;
-  onSubmit: () => void;
+  onLetter: (letter: string) => void;
+  onBackspace: () => void;
+  onDelete?: () => void;
+  onCursorMove?: (delta: number) => void;
+  onEnter: () => void;
 }) {
   const activeRef = useRef(active);
-  const submitRef = useRef(onSubmit);
+  const handlers = useRef({ onLetter, onBackspace, onDelete, onCursorMove, onEnter });
   useEffect(() => {
     activeRef.current = active;
-    submitRef.current = onSubmit;
+    handlers.current = { onLetter, onBackspace, onDelete, onCursorMove, onEnter };
   });
 
   useEffect(() => {
@@ -38,20 +44,26 @@ export function useTermoKeyboard({
       if (letter) {
         event.preventDefault();
         if (event.repeat) return;
-        setInput((current) => (current.length < wordLength ? current + letter : current));
+        handlers.current.onLetter(letter);
       } else if (event.key === "Backspace") {
         event.preventDefault();
-        setInput((current) => current.slice(0, -1));
+        handlers.current.onBackspace();
+      } else if (event.key === "Delete") {
+        event.preventDefault();
+        handlers.current.onDelete?.();
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        handlers.current.onCursorMove?.(event.key === "ArrowLeft" ? -1 : 1);
       } else if (event.key === "Enter") {
         // Se o foco está num botão, o próprio Enter já o aciona.
         if (isActivatableTarget(event.target)) return;
         event.preventDefault();
-        if (!event.repeat) submitRef.current();
+        if (!event.repeat) handlers.current.onEnter();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setInput, wordLength]);
+  }, [wordLength]);
 }
 
 const STATE_CLASSES: Record<LetterState, string> = {
@@ -63,24 +75,29 @@ const STATE_CLASSES: Record<LetterState, string> = {
 export function TermoBoard({
   attempts,
   current,
+  cursor,
   wordLength = 5,
   maxAttempts = 6,
   keyboardStatus,
   onKey,
   onEnter,
   onBackspace,
+  onCursor,
   disabled,
   word,
   compact,
 }: {
   attempts: string[];
   current: string;
+  /** Posição do cursor na palavra sendo digitada (clique no quadrado edita). */
+  cursor: number;
   wordLength?: number;
   maxAttempts?: number;
   keyboardStatus: Record<string, LetterState>;
   onKey: (letter: string) => void;
   onEnter: () => void;
   onBackspace: () => void;
+  onCursor?: (index: number) => void;
   disabled?: boolean;
   word: string;
   compact?: boolean;
@@ -106,20 +123,38 @@ export function TermoBoard({
               {Array.from({ length: wordLength }).map((_, colIndex) => {
                 const letter = attempt?.[colIndex] ?? (isCurrent ? current[colIndex] : "");
                 const state = states?.[colIndex];
+                const isCursor = isCurrent && !disabled && colIndex === cursor;
                 return (
-                  <span
+                  <button
                     key={colIndex}
+                    type="button"
+                    // clicar no quadrado posiciona o cursor para editar a letra
+                    onMouseDown={keepFocus}
+                    onClick={() => {
+                      if (isCurrent && !disabled) {
+                        haptic(5);
+                        onCursor?.(colIndex);
+                      }
+                    }}
+                    disabled={disabled || !isCurrent}
+                    aria-label={
+                      isCurrent
+                        ? `Casa ${colIndex + 1}${letter ? `, letra ${letter}` : ", vazia"}${isCursor ? ", cursor" : ""}`
+                        : undefined
+                    }
                     className={cn(
                       "grid aspect-square w-full max-w-[52px] place-items-center rounded-lg border font-mono text-lg font-bold uppercase transition-all sm:text-2xl",
                       compact ? "max-w-[38px] text-sm" : "",
                       state ? STATE_CLASSES[state] : "border-border/70 bg-background/40",
                       isCurrent && letter && "border-arena-lime/60 bg-arena-lime/10",
-                      isCurrent && colIndex === current.length && "border-arena-lime/80",
+                      isCursor && "border-arena-lime ring-2 ring-arena-lime/80 ring-offset-1 ring-offset-background",
                       attempt && "animate-pop",
+                      isCurrent && !disabled && "cursor-text",
+                      disabled && "cursor-default",
                     )}
                   >
                     {letter}
-                  </span>
+                  </button>
                 );
               })}
             </div>

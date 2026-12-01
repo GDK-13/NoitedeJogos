@@ -7,6 +7,7 @@ import {
   Copy,
   Crown,
   Eye,
+  Gamepad2,
   Lock,
   MessageSquare,
   Play,
@@ -28,6 +29,7 @@ import type {
   SinucaMatch,
   SudokuMatch,
   TermoMatch,
+  TowersMatch,
   VelhaMatch,
   WordSearchMatch,
 } from "@/lib/arena/types";
@@ -56,6 +58,9 @@ import { BattleshipGame } from "./games/BattleshipGame";
 import { SudokuGame } from "./games/SudokuGame";
 import { WordSearchGame } from "./games/WordSearchGame";
 import { SinucaGame } from "./games/SinucaGame";
+import { TowersGame } from "./games/TowersGame";
+import { RoomConfigDialog, type RoomConfigInput } from "./RoomConfigDialog";
+import { roomFormatLabel, towersModeLabel } from "./GameConfigFields";
 import { cn } from "@/lib/utils";
 
 type MobileTab = "game" | "players" | "chat";
@@ -81,6 +86,7 @@ export function RoomScreen({
   onPromote,
   onTransfer,
   onToggleLock,
+  onChangeConfig,
   onUpdateMatch,
   onFinishRoom,
 }: {
@@ -104,6 +110,7 @@ export function RoomScreen({
   onPromote: (uid: string) => void;
   onTransfer: (uid: string) => void;
   onToggleLock: (locked: boolean) => void;
+  onChangeConfig: (input: RoomConfigInput) => void;
   onUpdateMatch: (
     mutator: (match: NonNullable<Room["match"]>) => NonNullable<Room["match"]> | void,
   ) => Promise<NonNullable<Room["match"]> | null>;
@@ -114,6 +121,7 @@ export function RoomScreen({
 }) {
   const [tab, setTab] = useState<MobileTab>("players");
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const game = room ? GAME_MAP[room.game] : null;
@@ -235,6 +243,18 @@ export function RoomScreen({
                 {room.locked ? "Bloqueada" : "Bloquear"}
               </Button>
             ) : null}
+            {isHost && room.status !== "playing" ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => setConfigOpen(true)}
+                title="Trocar jogo, modo ou formato sem sair da sala"
+              >
+                <Gamepad2 size={13} />
+                <span className="hidden sm:inline">Trocar jogo</span>
+              </Button>
+            ) : null}
             <button
               type="button"
               onClick={() => setTab(tab === "chat" ? "players" : "chat")}
@@ -338,6 +358,7 @@ export function RoomScreen({
                     canStart={canStart}
                     onStart={onStart}
                     onReady={onReady}
+                    onEditConfig={() => setConfigOpen(true)}
                     onCopy={copyInvite}
                   />
                   <RoomMobilePanel
@@ -394,6 +415,7 @@ export function RoomScreen({
                       spectator={spectator}
                       onRematch={onRematch}
                       onBackToLobby={onBackToLobby}
+                      onEditConfig={() => setConfigOpen(true)}
                     />
                   ) : null}
 
@@ -430,6 +452,13 @@ export function RoomScreen({
         )}
       </div>
 
+      <RoomConfigDialog
+        open={configOpen}
+        onOpenChange={setConfigOpen}
+        room={room}
+        onApply={onChangeConfig}
+      />
+
       <AlertDialog open={leaveOpen} onOpenChange={setLeaveOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -463,6 +492,7 @@ function LobbyPanel({
   canStart,
   onStart,
   onReady,
+  onEditConfig,
   onCopy,
 }: {
   room: Room;
@@ -472,12 +502,15 @@ function LobbyPanel({
   canStart: boolean;
   onStart: () => void;
   onReady: (ready: boolean) => void;
+  onEditConfig: () => void;
   onCopy: () => void;
 }) {
   const game = GAME_MAP[room.game] ?? GAMES[0];
   const players = Object.values(room.players ?? {});
   const [minPlayers, maxPlayers] = PLAYER_RANGE[room.game] ?? [2, 12];
   const rounds = room.settings?.rounds ?? 1;
+  const formatLabel = roomFormatLabel(room);
+  const isTowers = room.game === "towers";
 
   return (
     <div className="space-y-3">
@@ -512,6 +545,14 @@ function LobbyPanel({
                     Casual
                   </span>
                 )}
+                <span className="rounded-full border border-border/60 bg-background/40 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {formatLabel}
+                </span>
+                {isTowers ? (
+                  <span className="rounded-full border border-arena-violet/30 bg-arena-violet/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-arena-violet">
+                    {towersModeLabel(room.settings?.towersMode)}
+                  </span>
+                ) : null}
                 <span className="rounded-full border border-border/60 bg-background/40 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                   {minPlayers === maxPlayers
                     ? `${maxPlayers} jogadores`
@@ -560,6 +601,10 @@ function LobbyPanel({
                   <Check size={15} />
                   {me?.ready ? "Pronto" : "Marcar pronto"}
                 </Button>
+                <Button variant="outline" onClick={onEditConfig}>
+                  <Settings2 size={15} />
+                  Editar sala
+                </Button>
                 {!allReady ? (
                   <span className="text-[10px] text-muted-foreground">
                     Aguardando todos ficarem prontos ({players.length}/{room.maxPlayers})
@@ -607,14 +652,31 @@ function LobbyPanel({
       </div>
 
       <div className="glass-card rounded-2xl p-3">
-        <p className="mb-2 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-          <Settings2 size={12} />
-          Configurações
-        </p>
+        <div className="mb-2 flex items-center justify-between">
+          <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+            <Settings2 size={12} />
+            Configurações
+          </p>
+          {isHost ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 gap-1 px-2 text-[10px]"
+              onClick={onEditConfig}
+            >
+              <Gamepad2 size={11} />
+              Editar
+            </Button>
+          ) : null}
+        </div>
         <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
           <div className="rounded-lg bg-muted/30 p-2">
-            <p className="text-muted-foreground">Formato</p>
+            <p className="text-muted-foreground">Modo</p>
             <p className="font-semibold">{room.ranked ? "Ranqueada" : "Casual"}</p>
+          </div>
+          <div className="rounded-lg bg-muted/30 p-2">
+            <p className="text-muted-foreground">Formato</p>
+            <p className="font-semibold">{formatLabel}</p>
           </div>
           <div className="rounded-lg bg-muted/30 p-2">
             <p className="text-muted-foreground">Jogadores</p>
@@ -839,6 +901,17 @@ function GameView({
           finishRoom={castFinisher<SinucaMatch>(onFinishRoom)}
         />
       );
+    case "towers":
+      return (
+        <TowersGame
+          room={room}
+          match={match}
+          me={me}
+          spectator={spectator}
+          updateMatch={castUpdater<TowersMatch>(onUpdateMatch)}
+          finishRoom={castFinisher<TowersMatch>(onFinishRoom)}
+        />
+      );
     default:
       return <p className="py-10 text-center text-sm text-muted-foreground">Jogo indisponível.</p>;
   }
@@ -850,12 +923,14 @@ function ResultPanel({
   spectator,
   onRematch,
   onBackToLobby,
+  onEditConfig,
 }: {
   room: Room;
   isHost: boolean;
   spectator: boolean;
   onRematch: () => void;
   onBackToLobby: () => void;
+  onEditConfig: () => void;
 }) {
   const result = room.result;
   if (!result) return null;
@@ -941,6 +1016,10 @@ function ResultPanel({
             <Button size="sm" className="bg-arena-lime text-black hover:bg-arena-lime/90" onClick={onRematch}>
               <RotateCcw size={14} />
               Jogar novamente
+            </Button>
+            <Button size="sm" variant="outline" onClick={onEditConfig}>
+              <Gamepad2 size={14} />
+              Trocar jogo
             </Button>
             <Button size="sm" variant="outline" onClick={onBackToLobby}>
               Voltar ao lobby

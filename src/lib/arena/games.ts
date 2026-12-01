@@ -5,15 +5,15 @@ export const GAMES: GameMeta[] = [
     key: "velha",
     name: "Jogo da Velha",
     shortName: "Velha",
-    tagline: "O clássico 1x1 de estratégia",
+    tagline: "O clássico de estratégia — 1x1 ou mata-mata",
     description:
-      "Alinhe três símbolos antes o adversário. Partidas rápidas, revanche imediata e ranking Elo só para duelos.",
+      "Alinhe três símbolos antes do adversário. Com 3+ jogadores vira mata-mata: quem perde está fora, quem ganha encara o próximo.",
     color: "#bef264",
     minPlayers: 2,
-    maxPlayers: 2,
+    maxPlayers: 12,
     ranked: true,
     practice: true,
-    modes: ["1x1 online", "Ranqueada", "Espectador", "Prática"],
+    modes: ["Duelo ou mata-mata", "Ranqueada", "Espectador", "Prática"],
   },
   {
     key: "termo",
@@ -63,13 +63,13 @@ export const GAMES: GameMeta[] = [
     shortName: "Batalha",
     tagline: "Posicione a frota e afunde o rival",
     description:
-      "Duelo 1x1 de posicionamento e leitura. Escolha onde esconder seus cinco navios e atire com precisão.",
+      "Duelo de posicionamento e leitura. Com 3+ jogadores vira mata-mata: afunde a frota do rival e siga na disputa até o título.",
     color: "#2dd4bf",
     minPlayers: 2,
-    maxPlayers: 2,
+    maxPlayers: 12,
     ranked: true,
     practice: true,
-    modes: ["1x1 online", "Ranqueada", "Espectador", "Prática"],
+    modes: ["Duelo ou mata-mata", "Ranqueada", "Espectador", "Prática"],
   },
   {
     key: "sudoku",
@@ -103,15 +103,35 @@ export const GAMES: GameMeta[] = [
     key: "sinuca",
     name: "Sinuca",
     shortName: "Sinuca",
-    tagline: "8-ball com física de verdade",
+    tagline: "8-ball americano com física de verdade",
     description:
-      "Duelo 1x1 na mesa verde: puxe, acompanhe, dê efeito. Física realista com puxada, efeito e throw — a tacada obedece você, não o contrário.",
+      "Pool 8-ball: lisas contra listradas, a 8 por último. Regras americanas (WPA): mesa aberta após a quebra, bola na mão nas faltas. Com 3+ jogadores vira mata-mata.",
     color: "#38bdf8",
     minPlayers: 2,
-    maxPlayers: 2,
+    maxPlayers: 12,
     ranked: true,
     practice: true,
-    modes: ["1x1 online", "Ranqueada", "Espectador", "Prática"],
+    modes: ["Duelo ou mata-mata", "Ranqueada", "Espectador", "Prática"],
+  },
+  {
+    key: "towers",
+    name: "Tricky Towers",
+    shortName: "Torres",
+    tagline: "Empilhe blocos sem derrubar a torre",
+    description:
+      "Peças caem e a física manda: se o centro de massa sair da base, a torre desaba. Corrida até a linha de chegada, survival com 3 vidas ou maratona da torre mais alta — todo mundo junto, mata-mata ou battle royale.",
+    color: "#e879f9",
+    minPlayers: 2,
+    maxPlayers: 12,
+    ranked: true,
+    practice: true,
+    modes: [
+      "Corrida, Survival ou Maratona",
+      "2 a 12 juntos, mata-mata ou battle royale",
+      "Ranqueada",
+      "Espectador",
+      "Prática",
+    ],
   },
 ];
 
@@ -130,9 +150,24 @@ export const DEFAULT_ROUNDS: Record<GameKey, number> = {
   sudoku: 1,
   cacapalavras: 1,
   sinuca: 1,
+  towers: 1,
 };
 
 export const PLAYER_RANGE: Record<GameKey, [number, number]> = {
+  velha: [2, 12],
+  termo: [2, 12],
+  forca: [2, 12],
+  adedonha: [2, 12],
+  batalha: [2, 12],
+  sudoku: [2, 12],
+  cacapalavras: [2, 12],
+  sinuca: [2, 12],
+  towers: [2, 12],
+};
+
+/** A fila ranqueada forma partidas com este tamanho (jogos de duelo são
+ *  sempre 1x1 para o Elo funcionar; os demais aceitam a faixa toda). */
+export const RANKED_SIZES: Record<GameKey, [number, number]> = {
   velha: [2, 2],
   termo: [2, 12],
   forca: [2, 12],
@@ -141,10 +176,16 @@ export const PLAYER_RANGE: Record<GameKey, [number, number]> = {
   sudoku: [2, 12],
   cacapalavras: [2, 12],
   sinuca: [2, 2],
+  towers: [2, 2],
 };
 
 export function isValidGame(value: string): value is GameKey {
   return GAMES.some((game) => game.key === value);
+}
+
+/** Jogos de duelo: 3+ jogadores = mata-mata automático. */
+export function isDuelGame(game: GameKey): boolean {
+  return game === "velha" || game === "batalha" || game === "sinuca";
 }
 
 export function rankLabel(rating: number): { tier: string; color: string } {

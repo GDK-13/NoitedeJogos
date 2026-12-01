@@ -710,14 +710,16 @@ export function canPlaceCue(
   balls: SinucaBallState[],
   x: number,
   y: number,
-  ignoreCue = true,
+  kitchen = false,
 ): boolean {
   if (x < R + 0.001 || x > W - R - 0.001 || y < R + 0.001 || y > H - R - 0.001) return false;
+  // Ball in hand atrás da linha de saída (regra da quebra do 8-ball).
+  if (kitchen && x > HEAD_STRING - R) return false;
   for (const p of POCKETS) {
     if (Math.hypot(x - p.x, y - p.y) < p.r + R * 0.5) return false;
   }
   for (const b of balls) {
-    if (b.potted || (ignoreCue && b.n === 0)) continue;
+    if (b.potted || b.n === 0) continue;
     if (Math.hypot(x - b.x, y - b.y) < 2 * R + 0.002) return false;
   }
   return true;
@@ -753,8 +755,10 @@ export function respotEight(balls: SinucaBallState[]) {
 
 export type SinucaGroup = "lisas" | "listradas";
 
+/** Grupo da bola no 8-ball americano: 1–7 lisas, 8 é a bola do jogo e
+ *  9–15 listradas. A 8 NÃO pertence a nenhum grupo. */
 export function groupOf(n: number): SinucaGroup | "8" {
-  if (n >= 1 && n <= 8) return "lisas";
+  if (n >= 1 && n <= 7) return "lisas";
   if (n >= 9 && n <= 15) return "listradas";
   return "8";
 }
@@ -773,11 +777,14 @@ export interface SinucaOutcome {
   groups: Record<string, SinucaGroup>;
   winnerId: string | null;
   potted: number[];
+  /** Ball in hand atrás da linha de saída (falta na quebra, regra WPA). */
+  kitchen: boolean;
 }
 
 /**
- * Avalia o resultado de uma tacada (8-ball). `sim.finalBalls` já traz as bolas
- * em repouso; aqui decidimos foul, grupos, vitória e de quem é a vez.
+ * Avalia o resultado de uma tacada seguindo as regras do 8-ball americano
+ * (WPA). `sim.finalBalls` já traz as bolas em repouso; aqui decidimos falta,
+ * grupos, vitória e de quem é a vez. A 8 não pertence a grupo nenhum.
  */
 export function evaluateShot(
   prev: SinucaMatch,
@@ -798,6 +805,7 @@ export function evaluateShot(
   let respotted = false;
 
   const myGroup = (prev.groups ?? {})[shooter] as SinucaGroup | undefined;
+  // Bolas do grupo ainda na mesa ANTES da tacada (a 8 não conta!).
   const myRemainingBefore = myGroup ? groupRemaining(prev.balls, myGroup) : 0;
 
   const eightPotted = potted.includes(8);
@@ -809,13 +817,17 @@ export function evaluateShot(
     if (isBreak) {
       respotEight(balls);
       respotted = true;
-    } else if (cuePotted || !sim.contact || (myGroup && myRemainingBefore > 0)) {
-      loseByEight = true;
-    } else if (sim.firstContact !== 8 && myGroup && myRemainingBefore === 0) {
-      // bateu em outra bola primeiro devendo só a 8
+    } else if (cuePotted || !sim.contact) {
+      // a 8 caiu com a branca junto (ou sem tocar nada) = derrota
       loseByEight = true;
     } else if (!myGroup) {
-      // mesa aberta: encaçapou a 8 sem grupo definido
+      // mesa aberta: a 8 só vale depois de limpar o grupo
+      loseByEight = true;
+    } else if (myRemainingBefore > 0) {
+      // ainda tinha bola do próprio grupo na mesa
+      loseByEight = true;
+    } else if (sim.firstContact !== 8) {
+      // devendo só a 8, tocou em outra bola primeiro e a 8 caiu
       loseByEight = true;
     } else {
       winnerId = shooter;
@@ -830,18 +842,23 @@ export function evaluateShot(
     } else if (cuePotted) {
       foul = true;
       reason = "bola branca encaçapada";
-    } else if (!isBreak && myGroup && myRemainingBefore === 0) {
+    } else if (isBreak) {
+      // quebra legal: sem falta de grupo (mesa aberta, qualquer bola vale)
+    } else if (myGroup && myRemainingBefore === 0) {
       if (sim.firstContact !== 8) {
         foul = true;
         reason = "precisava encostar na 8 primeiro";
       }
-    } else if (!isBreak && myGroup && sim.firstContact !== null) {
+    } else if (myGroup && sim.firstContact !== null) {
       const firstGroup = groupOf(sim.firstContact);
       if (firstGroup !== myGroup) {
         foul = true;
-        reason = `encostou primeiro na bola ${sim.firstContact} (${firstGroup === "8" ? "a 8" : firstGroup})`;
+        reason =
+          firstGroup === "8"
+            ? "encostou na 8 antes de limpar o grupo"
+            : `encostou primeiro na bola ${sim.firstContact} (${firstGroup})`;
       }
-    } else if (!isBreak && !myGroup && sim.firstContact === 8) {
+    } else if (!myGroup && sim.firstContact === 8) {
       foul = true;
       reason = "não pode encostar na 8 com a mesa aberta";
     }
@@ -890,8 +907,10 @@ export function evaluateShot(
     message = `A 8 caiu antes da hora. Vitória de ${nameOf(opponent)}.`;
   } else if (isBreak) {
     message = respotted
-      ? `Quebra: a 8 caiu e voltou ao spot. ${pottedNames ? `Encaçapadas: ${pottedNames}. ` : ""}${continueTurn ? `${nameOf(shooter)} continua.` : `Vez de ${nameOf(opponent)}.`}`
-      : `Quebra de ${nameOf(shooter)}. ${pottedNames ? `Encaçapadas: ${pottedNames}. ` : ""}${continueTurn ? "Continua na mesa." : `Vez de ${nameOf(opponent)}.`}`;
+      ? `Quebra: a 8 caiu e voltou ao spot. ${pottedNames ? `Encaçapadas: ${pottedNames}. ` : ""}${foul ? `Falta — ${nameOf(opponent)} joga da cozinha.` : continueTurn ? `${nameOf(shooter)} continua.` : `Vez de ${nameOf(opponent)}.`}`
+      : foul
+        ? `Quebra com falta (${reason}). ${nameOf(opponent)} joga da cozinha.`
+        : `Quebra de ${nameOf(shooter)}. ${pottedNames ? `Encaçapadas: ${pottedNames}. ` : ""}${continueTurn ? "Continua na mesa." : `Vez de ${nameOf(opponent)}.`}`;
   } else if (foul) {
     message = `Falta (${reason}). Bola na mão para ${nameOf(opponent)}.`;
   } else if (pottedNames) {
@@ -911,5 +930,7 @@ export function evaluateShot(
     groups,
     winnerId: winnerId ?? (loseByEight ? opponent : null),
     potted,
+    // falta na quebra = bola na mão atrás da linha de saída (cozinha)
+    kitchen: isBreak && foul,
   };
 }

@@ -43,6 +43,7 @@ import {
   unmutePlayer,
   updateMatch,
   updateProfile,
+  updateRoomConfig,
   ensureProfile,
   toggleLock,
 } from "@/lib/arena/online";
@@ -55,6 +56,7 @@ import { HomeScreen } from "./HomeScreen";
 import { PracticeScreen } from "./PracticeScreen";
 import { QueueScreen } from "./QueueScreen";
 import { RoomScreen } from "./RoomScreen";
+import type { RoomConfigInput } from "./RoomConfigDialog";
 import { ProfileDialog } from "./ProfileDialog";
 import { LeaderboardDialog } from "./LeaderboardDialog";
 import { CreateRoomDialog } from "./CreateRoomDialog";
@@ -471,6 +473,21 @@ export function ArenaApp() {
     [roomCode],
   );
 
+  /* Anfitrião troca jogo/modo/formato direto no lobby, sem sair da sala. */
+  const handleRoomConfig = useCallback(
+    (input: RoomConfigInput) => {
+      if (!roomCode) return;
+      void updateRoomConfig(roomCode, input)
+        .then(() => toast.success("Sala atualizada!"))
+        .catch((error) =>
+          toast.error(
+            error instanceof Error ? error.message : "Não foi possível alterar a sala.",
+          ),
+        );
+    },
+    [roomCode],
+  );
+
   const handleUpdateMatch = useCallback(
     (mutator: (match: MatchState) => MatchState | void) =>
       updateMatch(roomCode ?? "", mutator),
@@ -596,6 +613,7 @@ export function ArenaApp() {
           onPromote={handlePromote}
           onTransfer={handleTransfer}
           onToggleLock={handleToggleLock}
+          onChangeConfig={handleRoomConfig}
           onUpdateMatch={handleUpdateMatch}
           onFinishRoom={handleFinishRoom}
         />

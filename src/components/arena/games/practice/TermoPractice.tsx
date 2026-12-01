@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { Check, Flame, RefreshCw } from "lucide-react";
 import { TermoBoard, useTermoKeyboard } from "../shared/TermoBoard";
 import { keyStatuses } from "@/lib/arena/termo";
-import { randomTermoWord } from "@/lib/arena/words";
+import { isValidTermoGuess, randomTermoWord } from "@/lib/arena/words";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 interface Stats {
   streak: number;
@@ -30,6 +31,7 @@ export function TermoPractice() {
   const [word, setWord] = useState(() => randomTermoWord());
   const [attempts, setAttempts] = useState<string[]>([]);
   const [input, setInput] = useState("");
+  const [cursor, setCursor] = useState(0);
   const [solved, setSolved] = useState(false);
   const [stats, setStats] = useState<Stats>({ streak: 0, best: 0, wins: 0, played: 0 });
 
@@ -37,15 +39,53 @@ export function TermoPractice() {
     setStats(loadStats());
   }, []);
 
+  useEffect(() => {
+    setCursor((c) => Math.min(c, input.length));
+  }, [input]);
+
   const finished = solved || attempts.length >= 6;
+
+  function typeLetter(letter: string) {
+    if (finished) return;
+    setInput((current) => {
+      if (cursor >= 5) return current;
+      if (cursor === current.length) return (current + letter).slice(0, 5);
+      return current.slice(0, cursor) + letter + current.slice(cursor + 1);
+    });
+    setCursor((c) => Math.min(5, c + 1));
+  }
+
+  function backspace() {
+    if (finished || cursor === 0) return;
+    setInput((current) => current.slice(0, cursor - 1) + current.slice(cursor));
+    setCursor((c) => Math.max(0, c - 1));
+  }
+
+  function deleteAtCursor() {
+    if (finished) return;
+    setInput((current) => current.slice(0, cursor) + current.slice(cursor + 1));
+  }
+
+  function moveCursor(delta: number) {
+    if (finished) return;
+    setCursor((c) => Math.max(0, Math.min(input.length, c + delta)));
+  }
 
   function submit() {
     const guess = input.toLowerCase();
-    if (guess.length !== 5) return;
+    if (guess.length !== 5) {
+      toast.error("A palavra precisa ter 5 letras.");
+      return;
+    }
+    if (!isValidTermoGuess(guess)) {
+      toast.error("Palavra desconhecida. Tenta outra.");
+      return;
+    }
     if (attempts.includes(guess)) return;
     const next = [...attempts, guess];
     setAttempts(next);
     setInput("");
+    setCursor(0);
     if (guess === word) {
       setSolved(true);
       setStats((current) => {
@@ -68,12 +108,20 @@ export function TermoPractice() {
     }
   }
 
-  useTermoKeyboard({ active: !finished, setInput, onSubmit: () => void submit() });
+  useTermoKeyboard({
+    active: !finished,
+    onLetter: typeLetter,
+    onBackspace: backspace,
+    onDelete: deleteAtCursor,
+    onCursorMove: moveCursor,
+    onEnter: () => void submit(),
+  });
 
   function newGame() {
     setWord(randomTermoWord());
     setAttempts([]);
     setInput("");
+    setCursor(0);
     setSolved(false);
   }
 
@@ -98,11 +146,13 @@ export function TermoPractice() {
         <TermoBoard
           attempts={attempts}
           current={input}
+          cursor={cursor}
           word={word}
           keyboardStatus={keyStatuses(attempts, word)}
-          onKey={(letter) => setInput((current) => (current.length < 5 ? current + letter : current))}
+          onKey={typeLetter}
           onEnter={() => void submit()}
-          onBackspace={() => setInput((current) => current.slice(0, -1))}
+          onBackspace={backspace}
+          onCursor={setCursor}
           disabled={finished}
         />
       </div>

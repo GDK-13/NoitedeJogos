@@ -9,6 +9,8 @@ import type {
   SinucaMatch,
   SudokuMatch,
   TermoMatch,
+  TowersMatch,
+  TowersPlayerState,
   VelhaMatch,
   WordSearchMatch,
 } from "./types";
@@ -24,6 +26,14 @@ import {
 } from "./words";
 import { FLEET_SIZES } from "./battleship";
 import { createRack } from "./sinuca";
+import { createStage } from "./royale";
+import {
+  TOWERS_GOAL,
+  TOWERS_LIVES,
+  TOWERS_QUOTA,
+  randomTowerSeed,
+  towersRoundMs,
+} from "./towers";
 
 export const ROUND_SECONDS: Record<GameKey, number> = {
   velha: 0,
@@ -34,6 +44,7 @@ export const ROUND_SECONDS: Record<GameKey, number> = {
   sudoku: 300,
   cacapalavras: 180,
   sinuca: 0,
+  towers: 120,
 };
 
 function orderedPlayers(players: RoomPlayer[]): RoomPlayer[] {
@@ -48,12 +59,23 @@ export function createMatch(
   const ordered = orderedPlayers(players);
   const now = Date.now();
   const uids = ordered.map((player) => player.uid);
+  const royale = settings.mode === "royale";
+  // Duelo com 3+ jogadores = mata-mata automático. No Tricky Towers o
+  // mata-mata é uma escolha (format "matamata") porque o padrão é todo
+  // mundo empilhando ao mesmo tempo.
+  const stage =
+    ((game === "velha" || game === "batalha" || game === "sinuca") && uids.length > 2) ||
+    (game === "towers" && !royale && settings.format === "matamata" && uids.length > 2)
+      ? createStage(uids)
+      : null;
+  // No mata-mata e no battle royale, apenas os duelistas/ativos jogam.
+  const duelUids = stage ? [stage.queue[0], stage.queue[1]] : uids;
 
   switch (game) {
     case "velha": {
       const symbols: Record<string, "X" | "O"> = {};
-      symbols[uids[0]] = "X";
-      if (uids[1]) symbols[uids[1]] = "O";
+      symbols[duelUids[0]] = "X";
+      if (duelUids[1]) symbols[duelUids[1]] = "O";
       const match: VelhaMatch = {
         game: "velha",
         board: Array(9).fill(""),
@@ -64,11 +86,12 @@ export function createMatch(
         line: null,
         moves: 0,
         startedAt: now,
+        stage,
       };
       return match;
     }
     case "termo": {
-      const totalRounds = settings.rounds ?? 3;
+      const totalRounds = royale ? 8 : settings.rounds ?? 3;
       const match: TermoMatch = {
         game: "termo",
         round: 1,
@@ -80,6 +103,7 @@ export function createMatch(
         phase: "playing",
         roundStartedAt: now,
         roundEndsAt: now + (settings.timer ?? ROUND_SECONDS.termo) * 1000,
+        ...(royale ? { royale: true, eliminated: [] as string[] } : {}),
       };
       return match;
     }
@@ -89,7 +113,7 @@ export function createMatch(
       const match: ForcaMatch = {
         game: "forca",
         round: 1,
-        totalRounds: settings.rounds ?? 3,
+        totalRounds: royale ? 8 : settings.rounds ?? 3,
         word: picked.word,
         category: picked.category,
         revealed: [],
@@ -100,6 +124,8 @@ export function createMatch(
         roundEndsAt: now + 5 * 60 * 1000,
         turnEndsAt: now + (settings.timer ?? ROUND_SECONDS.forca) * 1000,
         scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
+        usedWords: [picked.word],
+        ...(royale ? { royale: true, eliminated: [] as string[] } : {}),
       };
       return match;
     }
@@ -107,7 +133,7 @@ export function createMatch(
       const match: AdedonhaMatch = {
         game: "adedonha",
         round: 1,
-        totalRounds: settings.rounds ?? 3,
+        totalRounds: royale ? 8 : settings.rounds ?? 3,
         letter: randomAdedonhaLetter(),
         categories: randomAdedonhaCategories(5),
         answers: Object.fromEntries(uids.map((uid) => [uid, {}])),
@@ -115,6 +141,7 @@ export function createMatch(
         phase: "writing",
         roundEndsAt: now + (settings.timer ?? ROUND_SECONDS.adedonha) * 1000,
         scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
+        ...(royale ? { royale: true, eliminated: [] as string[] } : {}),
       };
       return match;
     }
@@ -122,19 +149,20 @@ export function createMatch(
       const match: BattleshipMatch = {
         game: "batalha",
         phase: "placing",
-        ships: Object.fromEntries(uids.map((uid) => [uid, []])),
-        shots: Object.fromEntries(uids.map((uid) => [uid, []])),
-        ready: Object.fromEntries(uids.map((uid) => [uid, false])),
-        turn: uids[0],
+        ships: Object.fromEntries(duelUids.map((uid) => [uid, []])),
+        shots: Object.fromEntries(duelUids.map((uid) => [uid, []])),
+        ready: Object.fromEntries(duelUids.map((uid) => [uid, false])),
+        turn: duelUids[0],
         winnerId: null,
-        scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
+        scores: Object.fromEntries(duelUids.map((uid) => [uid, 0])),
         startedAt: now,
+        stage,
       };
       return match;
     }
     case "sudoku": {
-      const givens =
-        settings.difficulty === "dificil" ? 28 : settings.difficulty === "medio" ? 33 : 38;
+      const difficulty = settings.difficulty ?? "medio";
+      const givens = difficulty === "dificil" ? 28 : difficulty === "medio" ? 33 : 38;
       const { puzzle, solution } = generateSudoku(givens);
       const match: SudokuMatch = {
         game: "sudoku",
@@ -150,6 +178,9 @@ export function createMatch(
         scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
         endsAt: now + (settings.timer ?? ROUND_SECONDS.sudoku) * 1000,
         phase: "playing",
+        ...(royale ? { royale: true, eliminated: [] as string[] } : {}),
+        ...(royale ? { royaleRound: 1 } : {}),
+        difficulty,
       };
       return match;
     }
@@ -169,34 +200,75 @@ export function createMatch(
         scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
         endsAt: now + (settings.timer ?? ROUND_SECONDS.cacapalavras) * 1000,
         phase: "playing",
+        ...(royale ? { royale: true, eliminated: [] as string[] } : {}),
+        ...(royale ? { royaleRound: 1 } : {}),
       };
       return match;
     }
     case "sinuca": {
       const match: SinucaMatch = {
         game: "sinuca",
-        phase: "aiming",
+        // Bola na mão atrás da linha de saída para a quebra (regra americana).
+        phase: "ballInHand",
+        kitchen: true,
         balls: createRack(),
-        turn: uids[0],
-        breaker: uids[0],
+        turn: duelUids[0],
+        breaker: duelUids[0],
         groups: {},
         openTable: true,
         breakDone: false,
         shotCount: 0,
         winnerId: null,
         lastShot: null,
-        message: `Quebra de ${ordered[0]?.name ?? "jogador"}. Mesa aberta — boa sorte!`,
+        message: `Posicione a branca atrás da linha e quebre, ${ordered.find((p) => p.uid === duelUids[0])?.name ?? "jogador"}. Mesa aberta!`,
         foul: false,
         pottedLast: [],
         startedAt: now,
+        stage,
+      };
+      return match;
+    }
+    case "towers": {
+      const mode = settings.towersMode ?? "corrida";
+      const match: TowersMatch = {
+        game: "towers",
+        mode,
+        phase: "playing",
+        round: 1,
+        totalRounds: royale ? 8 : settings.rounds ?? 1,
+        seed: randomTowerSeed(),
+        goal: TOWERS_GOAL,
+        quota: TOWERS_QUOTA,
+        endsAt: now + towersRoundMs(mode, royale),
+        roundEndsAt: 0,
+        players: Object.fromEntries(
+          duelUids.map((uid) => [uid, freshTowersPlayer()]),
+        ),
+        scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
+        ...(royale ? { royale: true, eliminated: [] as string[], royaleRound: 1 } : {}),
+        stage,
       };
       return match;
     }
   }
 }
 
+/** Estado inicial de um jogador no Tricky Towers. */
+export function freshTowersPlayer(): TowersPlayerState {
+  return {
+    pieces: [],
+    height: 0,
+    placed: 0,
+    lives: TOWERS_LIVES,
+    crossedAt: null,
+    collapses: 0,
+    done: false,
+    out: false,
+  };
+}
+
 export function maxPlayersFor(game: GameKey): number {
-  return game === "velha" || game === "batalha" || game === "sinuca" ? 2 : 12;
+  return 12;
 }
 
 export function fleetLabel(size: number): string {

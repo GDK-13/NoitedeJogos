@@ -128,6 +128,7 @@ export function PoolTable({
   power,
   spinX,
   spinY,
+  kitchen,
   onAim,
   onPlace,
 }: {
@@ -138,6 +139,8 @@ export function PoolTable({
   power: number;
   spinX: number;
   spinY: number;
+  /** Ball in hand atrás da linha de saída (regra da quebra do 8-ball). */
+  kitchen?: boolean;
   onAim?: (angle: number) => void;
   onPlace?: (x: number, y: number) => void;
 }) {
@@ -147,8 +150,8 @@ export function PoolTable({
   const [ghostCue, setGhostCue] = useState<{ x: number; y: number; valid: boolean } | null>(null);
   const draggingAimRef = useRef(false);
   const draggingCueRef = useRef(false);
-  const stateRef = useRef({ balls, anim, mode, aimAngle, power, spinX, spinY, ghostCue });
-  stateRef.current = { balls, anim, mode, aimAngle, power, spinX, spinY, ghostCue };
+  const stateRef = useRef({ balls, anim, mode, aimAngle, power, spinX, spinY, ghostCue, kitchen });
+  stateRef.current = { balls, anim, mode, aimAngle, power, spinX, spinY, ghostCue, kitchen };
   const evIndexRef = useRef(0);
   const endedAnimRef = useRef<PoolAnim | null>(null);
 
@@ -251,6 +254,17 @@ export function PoolTable({
       ctx.beginPath();
       ctx.arc(px(FOOT_SPOT.x), py(FOOT_SPOT.y), 2.5, 0, Math.PI * 2);
       ctx.fill();
+
+      // cozinha: com bola na mão atrás da linha, a área proibida fica vermelha
+      if (st.mode === "ballInHand" && st.kitchen) {
+        ctx.fillStyle = "rgba(248,113,113,0.10)";
+        ctx.fillRect(
+          px(HEAD_STRING),
+          py(SINUCA.H),
+          px(SINUCA.W) - px(HEAD_STRING),
+          py(0) - py(SINUCA.H),
+        );
+      }
 
       /* ----- losangos na moldura ----- */
       ctx.fillStyle = "rgba(240,234,214,0.75)";
@@ -504,11 +518,11 @@ export function PoolTable({
           SINUCA.H - SINUCA.R,
           Math.max(SINUCA.R, from.y + (e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0)),
         );
-        setGhostCue({ x, y, valid: canPlaceCue(st.balls, x, y) });
+        setGhostCue({ x, y, valid: canPlaceCue(st.balls, x, y, st.kitchen) });
       } else if (e.key === "Enter" || e.key === " ") {
         if (e.repeat || e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
-        if (canPlaceCue(st.balls, from.x, from.y)) {
+        if (canPlaceCue(st.balls, from.x, from.y, st.kitchen)) {
           onPlaceRef.current?.(from.x, from.y);
           setGhostCue(null);
         }
@@ -533,7 +547,7 @@ export function PoolTable({
       setGhostCue({
         x: startGhost.x,
         y: startGhost.y,
-        valid: canPlaceCue(stateRef.current.balls, startGhost.x, startGhost.y),
+        valid: canPlaceCue(stateRef.current.balls, startGhost.x, startGhost.y, kitchen),
       });
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
@@ -558,6 +572,7 @@ export function PoolTable({
           stateRef.current.balls,
           Math.min(SINUCA.W - SINUCA.R, Math.max(SINUCA.R, p.x)),
           Math.min(SINUCA.H - SINUCA.R, Math.max(SINUCA.R, p.y)),
+          kitchen,
         ),
       });
       return;
@@ -799,7 +814,7 @@ export function PottedTray({
 }
 
 function groupLabel(n: number): "lisas" | "listradas" | "8" {
-  if (n >= 1 && n <= 8) return "lisas";
+  if (n >= 1 && n <= 7) return "lisas";
   if (n >= 9 && n <= 15) return "listradas";
   return "8";
 }

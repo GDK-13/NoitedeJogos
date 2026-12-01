@@ -10,13 +10,16 @@ import {
   SINUCA,
   simulateShot,
   canPlaceCue,
+  createRack,
   type SimResult,
 } from "@/lib/arena/sinuca";
+import { advanceStage, stageChampion, stageRanking } from "@/lib/arena/royale";
 import { claimForfeit } from "@/lib/arena/online";
 import { haptic, isTypingTarget } from "@/lib/arena/utils";
 import { Avatar } from "../Avatar";
 import { Button } from "@/components/ui/button";
 import { PoolTable, PottedTray, SpinPad, type PoolAnim } from "./shared/PoolTable";
+import { DuelStagePanel, SpectatingDuelBadge, StageChampionHint } from "./shared/DuelStagePanel";
 import { cn } from "@/lib/utils";
 
 const RECOVERY_MS = 30000;
@@ -47,6 +50,10 @@ export function SinucaGame({
   const matchRef = useRef(match);
   matchRef.current = match;
 
+  const stage = match.stage ?? null;
+  const stageQueue = stage?.queue ?? [];
+  const duelUids = stageQueue.length >= 2 ? [stageQueue[0], stageQueue[1]] : null;
+
   const players = useMemo(
     () =>
       Object.values(room.players ?? {})
@@ -54,8 +61,20 @@ export function SinucaGame({
         .map((p) => ({ uid: p.uid, name: p.name, player: p })),
     [room.players],
   );
-  const opponent = players.find((p) => p.uid !== me?.uid) ?? null;
-  const myTurn = Boolean(me && !spectator && match.turn === me.uid && room.status === "playing");
+  // No mata-mata, só o par atual joga; os demais assistem.
+  const duelPlayers = duelUids
+    ? players.filter((p) => duelUids.includes(p.uid))
+    : players;
+  const opponent = duelPlayers.find((p) => p.uid !== me?.uid) ?? null;
+  const inDuel = Boolean(me && duelUids?.includes(me.uid));
+  const watching = spectator || (Boolean(stage) && !inDuel);
+  const isWaiting = Boolean(
+    stage && me && !spectator && !inDuel && (stage.queue ?? []).includes(me.uid),
+  );
+
+  const myTurn = Boolean(
+    me && !watching && match.turn === me.uid && room.status === "playing",
+  );
   const interactive = myTurn && (match.phase === "aiming" || match.phase === "ballInHand") && !anim;
   const mode = anim
     ? "watch"
@@ -65,9 +84,8 @@ export function SinucaGame({
         ? "aiming"
         : "watch";
   const finished = match.phase === "finished" || room.status === "finished";
+  const champion = stage ? stageChampion(stage) : null;
   const opponentGone = Boolean(opponent && !opponent.player.connected);
-
-  const otherUid = players.find((p) => p.uid !== match.turn)?.uid ?? match.turn;
 
   /* -------- animação: todo cliente roda a mesma simulação -------- */
   useEffect(() => {
@@ -99,10 +117,20 @@ export function SinucaGame({
 
   async function commitOutcome(sim: SimResult, shooter: string, shotCount: number) {
     const current = matchRef.current;
-    const outcome = evaluateShot(current, shooter, sim, players.map((p) => ({ uid: p.uid, name: p.name })));
-    const shooterName = players.find((p) => p.uid === shooter)?.name ?? "Jogador";
+    // no mata-mata, só o par atual entra na avaliação da tacada
+    const evalPlayers = (duelUids ?? players.map((p) => p.uid)).map((uid) => ({
+      uid,
+      name: room.players?.[uid]?.name ?? "Jogador",
+    }));
+    const outcome = evaluateShot(current, shooter, sim, evalPlayers);
+    const shooterName = room.players?.[shooter]?.name ?? "Jogador";
 
     if (outcome.winnerId) {
+      if ((stage?.queue?.length ?? 0) >= 2) {
+        // mata-mata: o vencedor do duelo avança na chave
+        await advanceAfterDuel(shooter, outcome);
+        return;
+      }
       const ranking: MatchResult["ranking"] = players.map((p) => ({
         uid: p.uid,
         name: p.player.name,
@@ -136,11 +164,63 @@ export function SinucaGame({
         groups: outcome.groups,
         openTable: outcome.openTable,
         breakDone: true,
+        kitchen: outcome.kitchen,
         message: outcome.message,
         foul: outcome.foul,
         pottedLast: outcome.potted,
       };
     });
+  }
+
+  /** Mata-mata: avança a chave com o vencedor do duelo e monta a próxima mesa. */
+  async function advanceAfterDuel(winnerUid: string, outcome: ReturnType<typeof evaluateShot>) {
+    const duelCount = stage?.duelCount ?? 0;
+    const advanced = await updateMatch((m) => {
+      if (m.game !== "sinuca" || !m.stage || (m.stage.duelCount ?? 1) !== duelCount) return;
+      const next = advanceStage(m.stage, winnerUid);
+      if (!next) return;
+      if (next.queue.length === 1) {
+        return {
+          ...m,
+          stage: next,
+          balls: outcome.balls,
+          phase: "finished",
+          winnerId: winnerUid,
+          message: outcome.message,
+          pottedLast: outcome.potted,
+        } satisfies SinucaMatch;
+      }
+      const breaker = next.queue[0];
+      return {
+        ...m,
+        stage: next,
+        balls: createRack(),
+        phase: "ballInHand",
+        kitchen: true,
+        turn: breaker,
+        breaker,
+        groups: {},
+        openTable: true,
+        breakDone: false,
+        winnerId: null,
+        lastShot: null,
+        message: "Novo duelo! Posicione a branca atrás da linha e quebre.",
+        foul: false,
+        pottedLast: [],
+        startedAt: Date.now(),
+      } satisfies SinucaMatch;
+    });
+    if (advanced?.game === "sinuca" && advanced.stage && stageChampion(advanced.stage)) {
+      const champ = stageChampion(advanced.stage)!;
+      await finishRoom(
+        {
+          ranking: stageRanking(room, advanced.stage),
+          winnerIds: [champ],
+          summary: `${room.players?.[champ]?.name ?? "Campeão"} venceu o mata-mata da Sinuca!`,
+        },
+        {},
+      );
+    }
   }
 
   /* -------- recuperação: tacada perdida (quem bateu caiu) -------- */
@@ -152,9 +232,8 @@ export function SinucaGame({
       clearInterval(iv);
       void updateMatch((m) => {
         if (m.game !== "sinuca" || m.phase !== "simulating") return;
-        const next = Object.values(room.players ?? {})
-          .filter((p) => p.uid !== m.turn)
-          .map((p) => p.uid)[0];
+        const activeUid = duelUids ?? Object.keys(room.players ?? {});
+        const next = activeUid.filter((uid) => uid !== m.turn)[0];
         return {
           ...m,
           phase: "aiming",
@@ -220,7 +299,7 @@ export function SinucaGame({
       if (!me || !myTurn || match.phase !== "ballInHand") return;
       await updateMatch((m) => {
         if (m.game !== "sinuca" || m.phase !== "ballInHand" || m.turn !== me.uid) return;
-        if (!canPlaceCue(m.balls, x, y)) return;
+        if (!canPlaceCue(m.balls, x, y, m.kitchen)) return;
         return {
           ...m,
           balls: m.balls.map((b) => (b.n === 0 ? { ...b, x, y, potted: false } : b)),
@@ -288,6 +367,49 @@ export function SinucaGame({
   /* ------------------------------ WO -------------------------------------- */
   async function winByForfeit() {
     if (!me) return;
+    if (stage && inDuel && stage.queue.length >= 2) {
+      const duelCount = stage.duelCount ?? 1;
+      const advanced = await updateMatch((m) => {
+        if (m.game !== "sinuca" || !m.stage || (m.stage.duelCount ?? 1) !== duelCount) return;
+        const next = advanceStage(m.stage, me.uid);
+        if (!next) return;
+        if (next.queue.length === 1) {
+          return { ...m, stage: next, phase: "finished", winnerId: me.uid } satisfies SinucaMatch;
+        }
+        const breaker = next.queue[0];
+        return {
+          ...m,
+          stage: next,
+          balls: createRack(),
+          phase: "ballInHand",
+          kitchen: true,
+          turn: breaker,
+          breaker,
+          groups: {},
+          openTable: true,
+          breakDone: false,
+          winnerId: null,
+          lastShot: null,
+          message: "Duelo encerrado por WO. Novo duelo começando!",
+          foul: false,
+          pottedLast: [],
+          startedAt: Date.now(),
+        } satisfies SinucaMatch;
+      });
+      if (advanced?.game === "sinuca" && advanced.stage && stageChampion(advanced.stage)) {
+        const champ = stageChampion(advanced.stage)!;
+        await finishRoom(
+          {
+            ranking: stageRanking(room, advanced.stage),
+            winnerIds: [champ],
+            summary: `${room.players?.[champ]?.name ?? "Campeão"} venceu o mata-mata da Sinuca!`,
+          },
+          {},
+        );
+      }
+      toast.success("Vitória por WO no duelo.");
+      return;
+    }
     await claimForfeit(room.code, me.uid, `${me.name} venceu por WO (adversário saiu).`);
     toast.success("Vitória por WO confirmada.");
   }
@@ -296,9 +418,11 @@ export function SinucaGame({
 
   return (
     <div className="space-y-3">
-      {/* jogadores */}
+      {stage ? <DuelStagePanel room={room} stage={stage} activeLabel="Duelo na mesa" /> : null}
+
+      {/* jogadores do duelo */}
       <div className="flex items-center justify-center gap-2">
-        {players.map((p) => {
+        {duelPlayers.map((p) => {
           const group = match.groups?.[p.uid];
           const remaining = group ? groupRemaining(match.balls, group) : null;
           const active = match.turn === p.uid && !finished;
@@ -320,17 +444,16 @@ export function SinucaGame({
                   {p.uid === me?.uid ? <span className="text-[8px] text-arena-lime">você</span> : null}
                 </p>
                 <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-                  {finished && match.winnerId === p.uid
+                  {finished && (match.winnerId ?? champion) === p.uid
                     ? "venceu"
                     : group
-                      ? `${group}${remaining !== null ? ` · ${remaining}` : ""}`
+                      ? `${group}${remaining !== null ? ` · faltam ${remaining}` : ""}`
                       : "mesa aberta"}
                 </p>
               </div>
             </div>
           );
         })}
-        <span className="font-mono text-[10px] text-muted-foreground">vs</span>
       </div>
 
       {/* mensagem da partida */}
@@ -340,15 +463,23 @@ export function SinucaGame({
             <span className="size-1.5 animate-pulse rounded-full bg-arena-teal" />
             bola rolando…
           </span>
-        ) : spectator ? (
+        ) : watching ? (
           <span className="inline-flex items-center gap-1.5">
             <Eye size={13} className="text-arena-teal" />
-            {finished ? "partida encerrada" : `vez de ${turnName}`}
+            {champion
+              ? "mata-mata encerrado"
+              : isWaiting
+                ? "aguardando sua vez de entrar na mesa"
+                : finished
+                  ? "duelo encerrado"
+                  : `vez de ${turnName}`}
           </span>
         ) : myTurn ? (
           match.phase === "ballInHand" ? (
             <span className="font-semibold text-arena-amber">
-              Bola na mão — arraste a branca (ou setas + Enter) para posicionar
+              {match.kitchen
+                ? "Bola na mão atrás da linha (cozinha) — arraste a branca ou setas + Enter"
+                : "Bola na mão — arraste a branca (ou setas + Enter) para posicionar"}
             </span>
           ) : (
             <span className="font-semibold text-arena-lime">Sua vez — mire e bata</span>
@@ -376,13 +507,14 @@ export function SinucaGame({
         power={power}
         spinX={spin.x}
         spinY={spin.y}
+        kitchen={match.kitchen}
         onAim={setAimAngle}
         onPlace={(x, y) => void placeCue(x, y)}
       />
 
       {/* bandeja de encaçapadas */}
       <div className="flex items-start justify-center gap-6">
-        {players.map((p) => (
+        {duelPlayers.map((p) => (
           <div key={p.uid} className="flex flex-col items-center gap-0.5">
             <span className="font-mono text-[8px] uppercase tracking-wider text-muted-foreground">
               {match.groups?.[p.uid] ?? ""}
@@ -391,6 +523,14 @@ export function SinucaGame({
           </div>
         ))}
       </div>
+
+      {/* campeão do mata-mata */}
+      {champion && room.players?.[champion] ? (
+        <StageChampionHint name={room.players[champion].name} />
+      ) : null}
+
+      {/* espectadores do mata-mata */}
+      {stage && !inDuel && !spectator ? <SpectatingDuelBadge reason={isWaiting ? "waiting" : "eliminated"} /> : null}
 
       {/* controles */}
       <div className="flex flex-wrap items-center justify-center gap-4 rounded-2xl border border-border/60 bg-card/40 p-3">
@@ -460,6 +600,10 @@ export function SinucaGame({
         </Button>
       </div>
 
+      <p className="text-center text-[10px] text-muted-foreground">
+        8-ball americano · mesa aberta após a quebra · falta = bola na mão (atrás da linha na
+        quebra) · a 8 só depois de limpar o grupo
+      </p>
       <p className="text-center text-[10px] text-muted-foreground">
         Arraste na mesa para mirar · ponteiro vermelho = efeito na branca · setas ‹ › ajustam fino
         (ou teclado: ← → miram, ↑ ↓ força, Shift = fino, C centraliza o efeito, espaço bate)

@@ -6,7 +6,8 @@ export type GameKey =
   | "batalha"
   | "sudoku"
   | "cacapalavras"
-  | "sinuca";
+  | "sinuca"
+  | "towers";
 
 export type RoomStatus = "waiting" | "playing" | "finished";
 export type PlayerRole = "host" | "mod" | "player";
@@ -30,6 +31,23 @@ export interface GameSettings {
   difficulty?: "facil" | "medio" | "dificil";
   timer?: number;
   theme?: string;
+  /** "royale" = todos jogam e os últimos são eliminados a cada rodada. */
+  mode?: "normal" | "royale";
+  /** Tricky Towers: corrida até a linha, survival com vidas ou maratona de altura. */
+  towersMode?: "corrida" | "survival" | "maratona";
+  /** Tricky Towers: "matamata" (3+ jogadores) sobrepõe o formato simultâneo. */
+  format?: "junto" | "matamata";
+}
+
+/** Chave de eliminatória para jogos de duelo (velha, batalha, sinuca) com
+ *  3+ jogadores: duelos sequenciais 1x1, quem perde está fora, quem ganha
+ *  encara o próximo da fila até sobrar um campeão. */
+export interface DuelStage {
+  queue: string[]; // ativos, em ordem — os dois primeiros estão duelando
+  eliminated: string[]; // por ordem de eliminação (índice 0 = primeiro fora)
+  duelCount: number; // nº do duelo atual (1 = primeiro)
+  duelWinners: string[]; // vencedor de cada duelo concluído
+  draws: string[]; // uids que empataram (velha) e continuam
 }
 
 export interface RoomPlayer {
@@ -113,6 +131,8 @@ export interface VelhaMatch {
   line: number[] | null;
   moves: number;
   startedAt: number;
+  /** Presente quando a sala tem 3+ jogadores (mata-mata). */
+  stage?: DuelStage | null;
 }
 
 export interface TermoMatch {
@@ -127,6 +147,11 @@ export interface TermoMatch {
   roundStartedAt: number;
   roundEndsAt: number;
   lastWord?: string;
+  /** Modo battle royale ativo (booleano persiste no Firebase; arrays
+   *  vazios como `eliminated: []` são descartados pelo banco). */
+  royale?: boolean;
+  /** Modo battle royale: uids já eliminados. */
+  eliminated?: string[];
 }
 
 export interface ForcaMatch {
@@ -143,7 +168,13 @@ export interface ForcaMatch {
   roundEndsAt: number;
   turnEndsAt: number;
   scores: Record<string, number>;
-  lastResult?: { solved: boolean; word: string };
+  lastResult?: { solved: boolean; word: string } | null;
+  /** Palavras já usadas nesta partida (evita repetir). */
+  usedWords?: string[];
+  /** Modo battle royale ativo. */
+  royale?: boolean;
+  /** Modo battle royale: uids já eliminados. */
+  eliminated?: string[];
 }
 
 export interface AdedonhaMatch {
@@ -157,7 +188,11 @@ export interface AdedonhaMatch {
   phase: "writing" | "scoring" | "finished";
   roundEndsAt: number;
   scores: Record<string, number>;
-  roundResults?: {
+  /** Modo battle royale ativo. */
+  royale?: boolean;
+  /** Modo battle royale: uids já eliminados. */
+  eliminated?: string[];
+  roundResults?: null | {
     uid: string;
     name: string;
     category: string;
@@ -185,6 +220,8 @@ export interface BattleshipMatch {
   winnerId: string | null;
   scores: Record<string, number>;
   startedAt: number;
+  /** Presente quando a sala tem 3+ jogadores (mata-mata). */
+  stage?: DuelStage | null;
 }
 
 export interface SudokuPlayerState {
@@ -204,6 +241,12 @@ export interface SudokuMatch {
   scores: Record<string, number>;
   endsAt: number;
   phase: "playing" | "finished";
+  /** Modo battle royale ativo. */
+  royale?: boolean;
+  /** Modo battle royale: uids já eliminados. */
+  eliminated?: string[];
+  royaleRound?: number;
+  difficulty?: "facil" | "medio" | "dificil";
 }
 
 export interface WordSearchMatch {
@@ -216,6 +259,11 @@ export interface WordSearchMatch {
   scores: Record<string, number>;
   endsAt: number;
   phase: "playing" | "finished";
+  /** Modo battle royale ativo. */
+  royale?: boolean;
+  /** Modo battle royale: uids já eliminados. */
+  eliminated?: string[];
+  royaleRound?: number;
 }
 
 export type MatchState =
@@ -226,7 +274,53 @@ export type MatchState =
   | BattleshipMatch
   | SudokuMatch
   | WordSearchMatch
-  | SinucaMatch;
+  | SinucaMatch
+  | TowersMatch;
+
+/* ----------------------------- Tricky Towers ---------------------------- */
+
+export type TowersMode = "corrida" | "survival" | "maratona";
+
+/** Estado de um jogador na rodada atual do Tricky Towers. `pieces` é o
+ *  vetor achatado [forma, rot, x, y, ...] das peças que sobreviveram à
+ *  física — o Firebase descarta arrays vazios, então normalize sempre. */
+export interface TowersPlayerState {
+  pieces: number[];
+  height: number;
+  placed: number;
+  lives: number;
+  crossedAt: number | null;
+  collapses: number;
+  done: boolean;
+  out: boolean;
+}
+
+export interface TowersMatch {
+  game: "towers";
+  mode: TowersMode;
+  phase: "playing" | "roundEnd" | "finished";
+  round: number;
+  totalRounds: number;
+  /** Seed da sequência de peças — igual para todos na rodada. */
+  seed: number;
+  /** Corrida: altura da linha de chegada. */
+  goal: number;
+  /** Maratona: peças por jogador. */
+  quota: number;
+  endsAt: number;
+  roundEndsAt: number;
+  players: Record<string, TowersPlayerState>;
+  scores: Record<string, number>;
+  /** Resumo da rodada anterior (mostrado entre rodadas). */
+  lastRoundNote?: string;
+  /** Modo battle royale ativo. */
+  royale?: boolean;
+  /** Battle royale: uids já eliminados. */
+  eliminated?: string[];
+  royaleRound?: number;
+  /** Presente quando a sala usa formato mata-mata (3+ jogadores). */
+  stage?: DuelStage | null;
+}
 
 /* -------------------------------- Sinuca -------------------------------- */
 
@@ -256,6 +350,8 @@ export interface SinucaMatch {
   groups: Record<string, "lisas" | "listradas">;
   openTable: boolean;
   breakDone: boolean;
+  /** Ball in hand restrito atrás da linha de saída (regra da quebra). */
+  kitchen?: boolean;
   shotCount: number;
   winnerId: string | null;
   lastShot: SinucaShotInfo | null;
@@ -263,6 +359,8 @@ export interface SinucaMatch {
   foul: boolean;
   pottedLast: number[];
   startedAt: number;
+  /** Presente quando a sala tem 3+ jogadores (mata-mata). */
+  stage?: DuelStage | null;
 }
 
 /* ------------------------------- Profiles ------------------------------- */

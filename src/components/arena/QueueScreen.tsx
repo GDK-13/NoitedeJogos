@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Avatar } from "./Avatar";
 import { GameIcon } from "./GameIcon";
-import { GAMES, PLAYER_RANGE } from "@/lib/arena/games";
+import { GAMES, PLAYER_RANGE, RANKED_SIZES } from "@/lib/arena/games";
 import type { GameKey, Profile, QueueEntry } from "@/lib/arena/types";
 import {
   clearAssignment,
@@ -49,7 +49,9 @@ export function QueueScreen({
   const attempting = useRef(false);
   const matchedRef = useRef(false);
 
-  const [minPlayers, maxPlayers] = PLAYER_RANGE[game];
+  // A fila ranqueada usa os limites oficiais: duelos (velha, batalha, sinuca)
+  // continuam 1x1 para o Elo funcionar; os demais aceitam até 12.
+  const [minPlayers, maxPlayers] = RANKED_SIZES[game] ?? PLAYER_RANGE[game];
 
   useEffect(() => {
     if (initialGame) setGame(initialGame);

@@ -33,7 +33,7 @@ import type {
 } from "./types";
 import { getSession, serverNow } from "./firebase";
 import { generateRoomCode, normalizeRoomCode } from "./utils";
-import { DEFAULT_ROUNDS, GAMES, isValidGame } from "./games";
+import { DEFAULT_ROUNDS, GAME_MAP, GAMES, PLAYER_RANGE, RANKED_SIZES, isValidGame } from "./games";
 import { createMatch, maxPlayersFor } from "./matchFactory";
 import { START_RATING, eloDelta, multiplayerDeltas, ranksFromScores } from "./elo";
 
@@ -57,11 +57,31 @@ async function ensureDb(): Promise<{ db: Database; uid: string }> {
 function normalizeMatch(raw: MatchState | null): MatchState | null {
   if (!raw || typeof raw !== "object" || !raw.game) return raw ?? null;
   const patch: Record<string, unknown> = {};
+  // O Firebase também descarta os arrays vazios dentro do `stage` do
+  // mata-mata (eliminated, duelWinners, draws) — repõe todos.
+  const stage = (raw as { stage?: unknown }).stage as
+    | { queue?: string[]; eliminated?: string[]; duelWinners?: string[]; draws?: string[]; duelCount?: number }
+    | null
+    | undefined;
+  if (stage && typeof stage === "object") {
+    const fixedStage = {
+      ...stage,
+      queue: Array.isArray(stage.queue) ? stage.queue : [],
+      eliminated: Array.isArray(stage.eliminated) ? stage.eliminated : [],
+      duelWinners: Array.isArray(stage.duelWinners) ? stage.duelWinners : [],
+      draws: Array.isArray(stage.draws) ? stage.draws : [],
+      duelCount: typeof stage.duelCount === "number" ? stage.duelCount : 1,
+    };
+    if (JSON.stringify(fixedStage) !== JSON.stringify(stage)) {
+      patch.stage = fixedStage;
+    }
+  }
   switch (raw.game) {
     case "velha":
       if (!raw.board) patch.board = Array(9).fill("");
       if (!raw.symbols) patch.symbols = {};
       if (typeof raw.moves !== "number") patch.moves = 0;
+      if (raw.stage === undefined) patch.stage = null;
       break;
     case "termo":
       if (!raw.attempts) patch.attempts = {};
@@ -69,6 +89,8 @@ function normalizeMatch(raw: MatchState | null): MatchState | null {
       if (!raw.scores) patch.scores = {};
       if (typeof raw.round !== "number") patch.round = 1;
       if (typeof raw.totalRounds !== "number") patch.totalRounds = 3;
+      if (raw.eliminated === undefined) patch.eliminated = null;
+      if (typeof raw.royale !== "boolean") patch.royale = false;
       break;
     case "forca":
       if (!raw.revealed) patch.revealed = [];
@@ -77,27 +99,63 @@ function normalizeMatch(raw: MatchState | null): MatchState | null {
       if (!raw.scores) patch.scores = {};
       if (typeof raw.round !== "number") patch.round = 1;
       if (typeof raw.totalRounds !== "number") patch.totalRounds = 3;
+      if (!raw.usedWords) patch.usedWords = [];
+      if (raw.eliminated === undefined) patch.eliminated = null;
+      if (typeof raw.royale !== "boolean") patch.royale = false;
       break;
     case "adedonha":
       if (!raw.answers) patch.answers = {};
       if (!raw.submitted) patch.submitted = {};
       if (!raw.scores) patch.scores = {};
       if (!raw.categories) patch.categories = [];
+      if (raw.eliminated === undefined) patch.eliminated = null;
+      if (typeof raw.royale !== "boolean") patch.royale = false;
       break;
     case "batalha":
       if (!raw.ships) patch.ships = {};
       if (!raw.shots) patch.shots = {};
       if (!raw.ready) patch.ready = {};
       if (!raw.scores) patch.scores = {};
+      if (raw.stage === undefined) patch.stage = null;
       break;
     case "sudoku":
       if (!raw.players) patch.players = {};
       if (!raw.scores) patch.scores = {};
+      // o Firebase descarta `finishedAt: null` dentro de cada jogador — sem
+      // recompor, o valor volta como undefined e QUEBRA a próxima transação
+      // ("Data returned contains undefined"), travando o jogo inteiro.
+      if (raw.players) {
+        const fixed: Record<string, unknown> = {};
+        let changed = false;
+        for (const [uid, state] of Object.entries(raw.players)) {
+          if (state && typeof state === "object") {
+            const st = state as { finishedAt?: number | null; correct?: number; wrong?: number; score?: number; grid?: number[] };
+            if (st.finishedAt === undefined || st.correct === undefined || st.wrong === undefined) {
+              changed = true;
+              fixed[uid] = {
+                ...st,
+                finishedAt: st.finishedAt ?? null,
+                correct: st.correct ?? 0,
+                wrong: st.wrong ?? 0,
+                score: st.score ?? 0,
+                grid: Array.isArray(st.grid) ? st.grid : new Array(81).fill(0),
+              };
+            }
+          }
+        }
+        if (changed) patch.players = { ...raw.players, ...fixed };
+      }
+      if (raw.eliminated === undefined) patch.eliminated = null;
+      if (typeof raw.royale !== "boolean") patch.royale = false;
+      if (typeof raw.royaleRound !== "number") patch.royaleRound = 1;
       break;
     case "cacapalavras":
       if (!raw.claims) patch.claims = {};
       if (!raw.placements) patch.placements = {};
       if (!raw.scores) patch.scores = {};
+      if (raw.eliminated === undefined) patch.eliminated = null;
+      if (typeof raw.royale !== "boolean") patch.royale = false;
+      if (typeof raw.royaleRound !== "number") patch.royaleRound = 1;
       break;
     case "sinuca":
       if (!raw.groups) patch.groups = {};
@@ -106,7 +164,72 @@ function normalizeMatch(raw: MatchState | null): MatchState | null {
       if (raw.lastShot === undefined) patch.lastShot = null;
       if (raw.winnerId === undefined) patch.winnerId = null;
       if (typeof raw.shotCount !== "number") patch.shotCount = 0;
+      if (typeof raw.kitchen !== "boolean") patch.kitchen = false;
+      if (raw.stage === undefined) patch.stage = null;
       break;
+    case "towers": {
+      if (!raw.players) patch.players = {};
+      if (!raw.scores) patch.scores = {};
+      if (typeof raw.round !== "number") patch.round = 1;
+      if (typeof raw.totalRounds !== "number") patch.totalRounds = 1;
+      if (typeof raw.seed !== "number") patch.seed = 1;
+      if (typeof raw.goal !== "number") patch.goal = 18;
+      if (typeof raw.quota !== "number") patch.quota = 24;
+      if (typeof raw.endsAt !== "number") patch.endsAt = Date.now() + 120_000;
+      if (typeof raw.roundEndsAt !== "number") patch.roundEndsAt = 0;
+      if (raw.mode !== "corrida" && raw.mode !== "survival" && raw.mode !== "maratona") {
+        patch.mode = "corrida";
+      }
+      if (raw.phase !== "playing" && raw.phase !== "roundEnd" && raw.phase !== "finished") {
+        patch.phase = "playing";
+      }
+      if (raw.stage === undefined) patch.stage = null;
+      if (raw.eliminated === undefined) patch.eliminated = null;
+      if (typeof raw.royale !== "boolean") patch.royale = false;
+      if (typeof raw.royaleRound !== "number") patch.royaleRound = 1;
+      // `pieces: []` e `crossedAt: null` são descartados pelo Firebase —
+      // sem recompor, o próximo lance quebraria (undefined no cálculo).
+      if (raw.players) {
+        const fixed: Record<string, unknown> = {};
+        let changed = false;
+        for (const [uid, state] of Object.entries(raw.players)) {
+          if (state && typeof state === "object") {
+            const st = state as {
+              pieces?: number[];
+              height?: number;
+              placed?: number;
+              lives?: number;
+              crossedAt?: number | null;
+              collapses?: number;
+              done?: boolean;
+              out?: boolean;
+            };
+            if (
+              st.pieces === undefined ||
+              st.crossedAt === undefined ||
+              st.height === undefined ||
+              st.placed === undefined ||
+              st.lives === undefined
+            ) {
+              changed = true;
+              fixed[uid] = {
+                ...st,
+                pieces: Array.isArray(st.pieces) ? st.pieces : [],
+                height: st.height ?? 0,
+                placed: st.placed ?? 0,
+                lives: st.lives ?? 3,
+                crossedAt: st.crossedAt ?? null,
+                collapses: st.collapses ?? 0,
+                done: st.done ?? false,
+                out: st.out ?? false,
+              };
+            }
+          }
+        }
+        if (changed) patch.players = { ...raw.players, ...fixed };
+      }
+      break;
+    }
   }
   return Object.keys(patch).length ? ({ ...raw, ...patch } as MatchState) : raw;
 }
@@ -490,12 +613,105 @@ export async function setReady(code: string, ready: boolean): Promise<void> {
   await set(ref(db, `rooms/${code}/players/${uid}/ready`), ready);
 }
 
-export async function updateRoomSettings(
-  code: string,
-  settings: GameSettings,
-): Promise<void> {
-  const { db } = await ensureDb();
-  await set(ref(db, `rooms/${code}/settings`), settings);
+export interface RoomConfigInput {
+  game: GameKey;
+  ranked: boolean;
+  maxPlayers: number;
+  settings: GameSettings;
+}
+
+/**
+ * Troca a configuração da sala (jogo, ranqueada, formato, limite de
+ * jogadores...) direto do lobby, sem precisar sair e criar outra sala.
+ * - Só o anfitrião;
+ * - Só com a sala no lobby ("waiting") ou recém-terminada ("finished") —
+ *   mudanças no meio de uma partida são recusadas;
+ * - Todos voltam para "não pronto", porque o combinado mudou;
+ * - Se a sala estava em "finished" (tela de resultado), volta ao lobby já
+ *   com o novo jogo, pulando o passo "voltar ao lobby".
+ */
+export async function updateRoomConfig(code: string, input: RoomConfigInput): Promise<void> {
+  const { db, uid } = await ensureDb();
+  const roomRef = ref(db, `rooms/${normalizeRoomCode(code)}`);
+  const snap = await get(roomRef);
+  if (!snap.exists()) throw new Error("Sala não encontrada");
+  const room = normalizeRoom(snap.val() as Room);
+  if (room.hostId !== uid) throw new Error("Só o anfitrião pode alterar a sala");
+  if (room.status === "playing") {
+    throw new Error("Espere a partida terminar para alterar a sala");
+  }
+  if (!isValidGame(input.game)) throw new Error("Jogo inválido");
+
+  const [minPlayers, hardMax] = PLAYER_RANGE[input.game] ?? [2, 12];
+  const maxPlayers = Math.max(minPlayers, Math.min(hardMax, input.maxPlayers || minPlayers));
+  const settings: GameSettings = {
+    ...input.settings,
+    rounds: input.settings.rounds ?? DEFAULT_ROUNDS[input.game],
+    mode: input.settings.mode ?? "normal",
+  };
+
+  /* Resumo do que mudou, para avisar a sala no chat. */
+  const notes: string[] = [];
+  if (room.game !== input.game) notes.push(`jogo: ${GAME_MAP[input.game]?.name ?? input.game}`);
+  if (room.ranked !== input.ranked) {
+    notes.push(input.ranked ? "agora é ranqueada" : "agora é casual");
+  }
+  const oldMode = room.settings?.mode === "royale" ? "royale" : "normal";
+  if (oldMode !== settings.mode) {
+    notes.push(settings.mode === "royale" ? "formato: battle royale" : "formato: clássico");
+  }
+  if (room.game === "towers" && input.game === "towers") {
+    if ((room.settings?.towersMode ?? "corrida") !== settings.towersMode) {
+      notes.push(`modo das torres: ${settings.towersMode}`);
+    }
+    if ((room.settings?.format ?? "junto") !== settings.format) {
+      notes.push(settings.format === "matamata" ? "formato: mata-mata" : "formato: todos juntos");
+    }
+  }
+  if (room.maxPlayers !== maxPlayers) notes.push(`limite: ${maxPlayers} jogadores`);
+
+  const result = await runTransaction(roomRef, (current) => {
+    if (!current || current.status === "playing") return;
+    const base = normalizeRoom(current as Room);
+    const players = Object.fromEntries(
+      Object.values(base.players ?? {}).map((player) => [
+        player.uid,
+        {
+          ...player,
+          // Todos voltam a "não pronto" — exceto o anfitrião em sala
+          // ranqueada, que nasce pronto (igual na criação da sala: o botão
+          // "Marcar pronto" dele fica desabilitado no modo ranqueado).
+          ready: player.uid === base.hostId ? input.ranked : false,
+        },
+      ]),
+    );
+    return {
+      ...base,
+      game: input.game,
+      ranked: input.ranked,
+      maxPlayers,
+      minPlayers: Math.max(2, Math.min(minPlayers, maxPlayers)),
+      settings,
+      status: "waiting",
+      match: null,
+      result: null,
+      // Se a sala já tinha sido ranqueada (resultado aplicado), não deixa
+      // o Elo ser aplicado duas vezes ao voltar para o lobby.
+      rated: base.status === "finished" ? base.rated ?? false : false,
+      players,
+      updatedAt: Date.now(),
+    } satisfies Room;
+  });
+  if (!result.committed) {
+    throw new Error("Não foi possível alterar a sala agora — a partida já começou.");
+  }
+
+  if (notes.length) {
+    await sendSystemMessage(
+      code,
+      `Anfitrião atualizou a sala: ${notes.join(" · ")}. Marquem pronto de novo!`,
+    );
+  }
 }
 
 export async function toggleLock(code: string, locked: boolean): Promise<void> {
@@ -824,6 +1040,10 @@ export async function tryFormMatch(
   const queueRef = ref(db, `queues/${game}`);
   let selected: QueueEntry[] = [];
 
+  // A fila ranqueada usa os limites oficiais do jogo (duelos sempre 1x1).
+  const rankedRange = RANKED_SIZES[game] ?? [minSize, maxSize];
+  const [rankedMin, rankedMax] = rankedRange;
+
   try {
     await runTransaction(queueRef, (current) => {
       if (!current) return;
@@ -831,9 +1051,9 @@ export async function tryFormMatch(
       const eligible = entries.filter(
         (entry) => Date.now() - entry.joinedAt >= 4500,
       );
-      if (eligible.length < minSize) return;
+      if (eligible.length < rankedMin) return;
       eligible.sort((a, b) => a.joinedAt - b.joinedAt);
-      selected = eligible.slice(0, Math.max(minSize, Math.min(maxSize, eligible.length)));
+      selected = eligible.slice(0, Math.max(rankedMin, Math.min(rankedMax, eligible.length)));
       const next = { ...(current as Record<string, QueueEntry>) };
       selected.forEach((entry) => delete next[entry.uid]);
       return next;

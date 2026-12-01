@@ -173,7 +173,7 @@ export function WordSearchGrid({
     <div className="space-y-2">
       <div
         ref={gridRef}
-        className="grid w-full select-none gap-[3px] rounded-xl border border-border/60 bg-background/30 p-2"
+        className="grid w-full select-none gap-1 rounded-2xl border-2 border-border/70 bg-card/70 p-2 sm:gap-1.5 sm:p-3"
         style={{
           gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
           touchAction: "none",
@@ -243,19 +243,24 @@ export function WordSearchGrid({
                   claim ? ", palavra já encontrada" : ""
                 }${isAnchor ? ", início da palavra" : ""}`}
                 className={cn(
-                  "relative grid aspect-square place-items-center rounded-[5px] border border-white/5 font-mono text-[11px] font-bold transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arena-lime sm:text-sm",
+                  // células grandes e legíveis: letra branca e grossa sobre
+                  // card sólido, com xadrez sutil para facilitar o rastreio
+                  "relative grid aspect-square place-items-center rounded-lg border font-mono text-base font-black uppercase leading-none transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arena-lime sm:text-2xl",
                   claim
                     ? "border-transparent"
-                    : "bg-muted/20 text-foreground",
-                  selected && !claim && "bg-arena-orange/40 text-white",
-                  isAnchor && "ring-2 ring-arena-orange",
-                  claim && claim.mine && "ring-1 ring-white/30",
+                    : (r + c) % 2 === 0
+                      ? "border-border/40 bg-[#202939] text-white"
+                      : "border-border/40 bg-[#26324a] text-white",
+                  selected && !claim && "border-arena-orange bg-arena-orange text-white",
+                  isAnchor && "ring-2 ring-arena-orange ring-offset-1 ring-offset-card",
+                  claim && claim.mine && "ring-2 ring-white/50",
                 )}
                 style={
                   claim
                     ? {
-                        backgroundColor: `${claim.color}55`,
-                        color: claim.mine ? "#fff" : undefined,
+                        backgroundColor: claim.color,
+                        color: "#0f172a",
+                        fontWeight: 900,
                       }
                     : undefined
                 }
@@ -273,22 +278,22 @@ export function WordSearchGrid({
             <span
               key={word}
               className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[10px] font-medium",
+                "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-mono text-xs font-bold uppercase tracking-wider sm:text-sm",
                 claim
                   ? "border-transparent"
-                  : "border-border/60 bg-background/40 text-muted-foreground",
+                  : "border-border/70 bg-card/70 text-foreground",
               )}
               style={
                 claim
                   ? {
-                      backgroundColor: `${claimColor(claim.uid)}22`,
-                      color: claimColor(claim.uid),
+                      backgroundColor: claimColor(claim.uid),
+                      color: "#0f172a",
                     }
                   : undefined
               }
             >
               {word}
-              {claim ? <span className="text-[8px] opacity-70">✓</span> : null}
+              {claim ? <span className="text-[10px] font-black">✓</span> : null}
             </span>
           );
         })}

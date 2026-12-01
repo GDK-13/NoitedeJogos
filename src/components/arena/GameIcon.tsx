@@ -9,6 +9,7 @@ import {
   CircleDot,
   Skull,
   Sparkles,
+  Blocks,
   type LucideIcon,
 } from "lucide-react";
 import type { GameKey } from "@/lib/arena/types";
@@ -22,6 +23,7 @@ export const GAME_ICONS: Record<GameKey, LucideIcon> = {
   sudoku: Hash,
   cacapalavras: ScanSearch,
   sinuca: CircleDot,
+  towers: Blocks,
 };
 
 export function GameIcon({

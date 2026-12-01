@@ -1,4 +1,8 @@
-export const GRID_SIZE = 12;
+/** Grade 10x10: palavras grandes e legíveis no celular (antes era 12x12 com
+ *  letras miúdas — palavras com mais de 10 letras ficam de fora). */
+export const GRID_SIZE = 10;
+
+import { CACA_THEMES } from "./words";
 
 export interface CellPos {
   r: number;
@@ -49,6 +53,19 @@ export function generateWordSearch(wordList: string[], size = GRID_SIZE): WordSe
   const words = [...wordList]
     .filter((word) => word.length >= 3 && word.length <= size)
     .sort((a, b) => b.length - a.length);
+
+  let best: WordSearchPuzzle | null = null;
+  // tenta a montação completa várias vezes — com grade 10x10 e palavras
+  // longas, uma única passada pode empatar; a melhor tentativa vence.
+  for (let round = 0; round < 12; round++) {
+    const attempt = tryGenerate(words, size);
+    if (attempt.words.length === words.length) return attempt;
+    if (!best || attempt.words.length > best.words.length) best = attempt;
+  }
+  return best ?? tryGenerate(words, size);
+}
+
+function tryGenerate(words: string[], size: number): WordSearchPuzzle {
   const grid: string[][] = Array.from({ length: size }, () => Array(size).fill(""));
   const placements: Placement[] = [];
   const letters = Array.from(new Set(words.join("").split("")));
@@ -129,4 +146,14 @@ export function findWordPlacement(
   word: string,
 ): Placement | undefined {
   return puzzle.placements.find((p) => p.word === word);
+}
+
+/** Sorteia um tema de caça-palavras diferente do atual (battle royale:
+ *  cada rodada tem um tema novo). */
+export function randomCacaThemeFallback(
+  avoidTheme: string,
+): { name: string; words: string[] } {
+  const themes = CACA_THEMES.filter((theme) => theme.name !== avoidTheme);
+  const pool = themes.length ? themes : CACA_THEMES;
+  return pool[Math.floor(Math.random() * pool.length)];
 }

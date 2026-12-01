@@ -57,6 +57,7 @@ export function SudokuGrid({
   onSelect,
   disabled,
   wrongIndex,
+  wrongValue,
   compact,
   highlightValue,
 }: {
@@ -66,6 +67,8 @@ export function SudokuGrid({
   onSelect: (index: number) => void;
   disabled?: boolean;
   wrongIndex?: number | null;
+  /** Número errado digitado: aparece piscando na casa (feedback visual). */
+  wrongValue?: number | null;
   compact?: boolean;
   highlightValue?: number | null;
 }) {
@@ -121,7 +124,7 @@ export function SudokuGrid({
                 disabled ? "cursor-default" : "cursor-pointer hover:bg-muted/40",
               )}
             >
-              {value || ""}
+              {wrongIndex === index && wrongValue ? wrongValue : value || ""}
             </button>
           );
         })}
