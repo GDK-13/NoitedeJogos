@@ -379,3 +379,17 @@ online em `games/`, prática em `games/practice/` e registro em `games.ts`,
 **Por que o site mostra "modo prática"?**
 O Firebase ainda não foi configurado. Preencha `public/firebase-config.js` seguindo o
 passo a passo acima.
+
+## Bancos de palavras (Termo, Forca, Caça-palavras e Cruzadas)
+
+Tudo fica em `src/lib/arena/wordlists/` — para ampliar, só acrescente linhas e valide:
+
+| Arquivo | Usado por | Formato |
+| --- | --- | --- |
+| `termo-respostas.json` (+ `TERMO_WORDS` em `words.ts`) | Termo — palavra secreta | `["abrir", ...]` 5 letras minúsculas sem acento |
+| `termo-validos.json` | Termo — tentativas aceitas | idem (dicionário pt-BR verificado, sem nomes/inglês) |
+| `temas.json` | Forca **e** Caça-palavras | `{"Tema": ["PALAVRA", ...]}` maiúsculas sem acento; Caça usa só 4–10 letras |
+| `cruzadas.json` | Cruzadas | `["PALAVRA\|Dica", ...]` 3–12 letras |
+
+Depois de editar: `node scripts/validar-bancos.mjs` (acusa acento, duplicata, tamanho errado, dica que entrega a resposta).
+Atenção: `scripts/importar-palavras.mjs` importa listas brutas (com nomes próprios e inglês) — prefira editar os JSONs já curados.

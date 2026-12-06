@@ -18,6 +18,7 @@
 
 import TERMO_EXTRA_ANSWERS from "./wordlists/termo-respostas.json";
 import TERMO_EXTRA_VALID from "./wordlists/termo-validos.json";
+import TEMAS_JSON from "./wordlists/temas.json";
 
 export const TERMO_WORDS = [
   "abalo", "abril", "abrir", "acaso", "aceno", "achar", "acido", "acima", "adiar",
@@ -33,7 +34,7 @@ export const TERMO_WORDS = [
   "busao", "busto", "cabos", "cabra", "cacao", "caixa", "calar", "calda", "calma",
   "calor", "calvo", "campo", "canal", "canil", "canoa", "canto", "capaz", "capim",
   "capuz", "carga", "carne", "carpa", "carro", "carta", "casal", "casca", "caspa",
-  "casta", "catar", "cauda", "caule", "causa", "cedro", "ceito", "censo", "cerca",
+  "casta", "catar", "cauda", "caule", "causa", "cedro", "censo", "cerca",
   "certo", "cesto", "cetro", "chaga", "chale", "chama", "chapa", "chave", "chefe",
   "choco", "ciano", "cinco", "cinto", "cinza", "circo", "clero", "clube", "cocho",
   "cofre", "coisa", "colar", "comum", "conta", "conto", "coque", "coral", "corda",
@@ -86,7 +87,7 @@ export const TERMO_WORDS = [
   "rumor", "rural", "russo", "sabao", "saber", "sabia", "sabio", "sabor", "sacar",
   "sagaz", "saida", "salas", "salmo", "salsa", "salto", "salva", "santa", "santo",
   "saude", "sauna", "seara", "secao", "secar", "sedan", "selva", "senao", "sendo",
-  "senso", "serie", "serra", "setor", "sexto", "sinal", "singo", "sinos", "sinto",
+  "senso", "serie", "serra", "setor", "sexto", "sinal", "sinos", "sinto",
   "sitio", "sogro", "sojas", "solar", "solto", "sonho", "sopas", "sorte", "suave",
   "subir", "sucos", "sudar", "suino", "sulco", "sumir", "super", "supor", "surdo",
   "surto", "susto", "sutil", "tabua", "talco", "tampa", "tango", "tapar", "tarde",
@@ -104,75 +105,29 @@ export const TERMO_WORDS = [
   "xeque", "xingo", "zebra", "zelar", "zerar", "zumbi",
 ];
 
-export const FORCA_THEMES: { name: string; words: string[] }[] = [
-  {
-    name: "Animais",
-    words: [
-      "ABELHA", "ARARA", "BALEIA", "BORBOLETA", "CAMELEAO", "CANGURU", "COELHO",
-      "ELEFANTE", "ESQUILO", "FORMIGA", "GIRAFA", "GOLFINHO", "IGUANA", "JABUTI",
-      "JACARE", "MACACO", "MORCEGO", "ONCA", "PINGUIM", "PREGUICA", "RAPOSA",
-      "SAPO", "TARTARUGA", "TIGRE", "TUCANO", "URSO", "ZEBRA",
-    ],
-  },
-  {
-    name: "Frutas",
-    words: [
-      "ABACAXI", "AMEIXA", "BANANA", "CARAMBOLA", "CEREJA", "FIGO", "FRAMBOESA",
-      "GOIABA", "GRAVIOLA", "JABUTICABA", "JAMBO", "KIWI", "LARANJA", "MACA",
-      "MANGA", "MARACUJA", "MELAO", "MELANCIA", "MORANGO", "NECTARINA", "PERA",
-      "PESSEGO", "PITANGA", "ROMA", "TAMARINDO", "UVA",
-    ],
-  },
-  {
-    name: "Países",
-    words: [
-      "ARGENTINA", "AUSTRALIA", "BELGICA", "BRASIL", "CANADA", "CHILE", "COLOMBIA",
-      "DINAMARCA", "EGITO", "ESPANHA", "FRANCA", "GRECIA", "HOLANDA", "INDIA",
-      "INGLATERRA", "ITALIA", "JAPAO", "MARROCOS", "MEXICO", "NORUEGA", "PANAMA",
-      "PERU", "PORTUGAL", "SUICA", "TURQUIA", "URUGUAI", "VENEZUELA",
-    ],
-  },
-  {
-    name: "Objetos",
-    words: [
-      "BICICLETA", "CADEIRA", "CANETA", "CANOA", "CHAVEIRO", "COLHER", "ESPELHO",
-      "ESCADA", "FACA", "GARRAFA", "GELADEIRA", "IMPRESSORA", "JANELA", "JARRA",
-      "LAMPADA", "LANTERNA", "MARTELO", "MOCHILA", "OCULOS", "PANELA", "PRATO",
-      "RELOGIO", "SOFA", "TESOURA", "TOALHA", "VASSOURA",
-    ],
-  },
-  {
-    name: "Profissões",
-    words: [
-      "ADVOGADO", "AGRICULTOR", "ARQUITETO", "BOMBEIRO", "COZINHEIRO", "DENTISTA",
-      "DIRETOR", "ELETRICISTA", "ENGENHEIRO", "FARMACEUTICO", "FOTOGRAFO", "GARCOM",
-      "GUARDA", "ILUSTRADOR", "JORNALISTA", "MEDICO", "MOTORISTA", "NUTRICIONISTA",
-      "PADEIRO", "PROFESSOR", "QUIMICO", "RECEPCIONISTA", "TRADUTOR", "VETERINARIO",
-      "ZELADOR",
-    ],
-  },
-  {
-    name: "Comidas",
-    words: [
-      "ACARAJE", "ARROZ", "BOLO", "BRIGADEIRO", "CANJICA", "CHURRASCO", "COXINHA",
-      "CUSCUZ", "EMPADA", "FEIJAO", "FEIJOADA", "GALINHADA", "LASANHA", "MACARRAO",
-      "MOQUECA", "PAO", "PIZZA", "PUDIM", "QUICHE", "RISOTO", "SALADA", "SARAPATEL",
-      "SORVETE", "TAPIOCA", "TORRADA", "VATAPA",
-    ],
-  },
-  {
-    name: "Esportes",
-    words: [
-      "ATLETISMO", "BASQUETE", "CICLISMO", "DAMAS", "FUTEBOL", "FUTSAL", "GINASTICA",
-      "HANDEBOL", "JUDO", "NATACAO", "PATINACAO", "PETECA", "REMO", "RUGBY",
-      "SKATE", "SURFE", "TAEKWONDO", "TENIS", "TRIATLO", "VOLEI", "XADREZ",
-    ],
-  },
-];
+/* Forca e Caça-palavras compartilham a mesma fonte de temas:
+ *   wordlists/temas.json  →  { "Tema": ["PALAVRA", ...] }  (maiúsculas, sem acento)
+ * Para ampliar, basta acrescentar palavras no JSON e rodar
+ *   node scripts/validar-bancos.mjs
+ * (o Caça usa só palavras de 4 a 10 letras; a Forca usa todas). */
+const TEMAS = TEMAS_JSON as Record<string, string[]>;
 
-export const FORCA_WORDS = FORCA_THEMES.flatMap((theme) =>
-  theme.words.map((word) => ({ word, category: theme.name })),
+export const FORCA_THEMES: { name: string; words: string[] }[] = Object.entries(TEMAS).map(
+  ([name, words]) => ({ name, words }),
 );
+
+export const FORCA_WORDS = (() => {
+  const seen = new Set<string>();
+  const out: { word: string; category: string }[] = [];
+  for (const theme of FORCA_THEMES) {
+    for (const word of theme.words) {
+      if (seen.has(word)) continue;
+      seen.add(word);
+      out.push({ word, category: theme.name });
+    }
+  }
+  return out;
+})();
 
 export const ADEDONHA_CATEGORIES = [
   "Nome",
@@ -193,50 +148,11 @@ export const ADEDONHA_LETTERS = [
   "A", "B", "C", "D", "E", "F", "G", "H", "L", "M", "N", "O", "P", "R", "S", "T", "V",
 ];
 
-export const CACA_THEMES: { name: string; words: string[] }[] = [
-  {
-    name: "Animais",
-    words: [
-      "ARARA", "BALEIA", "CAMELEAO", "CANGURU", "ELEFANTE", "GOLFINHO", "JACARE",
-      "MACACO", "PINGUIM", "TARTARUGA", "TUCANO", "ZEBRA",
-    ],
-  },
-  {
-    name: "Frutas",
-    words: [
-      "ABACAXI", "BANANA", "CEREJA", "GOIABA", "KIWI", "LARANJA", "MANGA",
-      "MELANCIA", "MORANGO", "PESSEGO", "PITANGA", "UVA",
-    ],
-  },
-  {
-    name: "Países",
-    words: [
-      "ARGENTINA", "BRASIL", "CANADA", "CHILE", "DINAMARCA", "EGITO", "FRANCA",
-      "ITALIA", "JAPAO", "MEXICO", "PORTUGAL", "URUGUAI",
-    ],
-  },
-  {
-    name: "Objetos",
-    words: [
-      "BICICLETA", "CADEIRA", "CANETA", "ESCADA", "GARRAFA", "JANELA", "LAMPADA",
-      "MARTELO", "SOFA", "TESOURA", "TOALHA", "VASSOURA",
-    ],
-  },
-  {
-    name: "Esportes",
-    words: [
-      "ATLETISMO", "BASQUETE", "CICLISMO", "FUTEBOL", "GINASTICA", "NATACAO",
-      "PATINACAO", "TAEKWONDO", "TRIATLO", "VOLEI", "XADREZ", "SURFE",
-    ],
-  },
-  {
-    name: "Profissões",
-    words: [
-      "ADVOGADO", "ARQUITETO", "BOMBEIRO", "DENTISTA", "ENGENHEIRO", "JORNALISTA",
-      "MEDICO", "MOTORISTA", "PADEIRO", "PROFESSOR", "VETERINARIO", "ZELADOR",
-    ],
-  },
-];
+/** Caça-palavras (grade 10×10): palavras de 4 a 10 letras de cada tema. */
+export const CACA_THEMES: { name: string; words: string[] }[] = FORCA_THEMES.map((theme) => ({
+  name: theme.name,
+  words: theme.words.filter((word) => word.length >= 4 && word.length <= 10),
+})).filter((theme) => theme.words.length >= 12);
 
 export const CACA_WORD_BANK = CACA_THEMES.flatMap((theme) =>
   theme.words.map((word) => ({ word, theme: theme.name })),

@@ -1,3 +1,4 @@
+import CRUZADAS_JSON from "./wordlists/cruzadas.json";
 /* ==========================================================================
  * Cruzadas — gerador de palavras cruzadas em português (sem acentos).
  *
@@ -12,151 +13,13 @@ export interface CrosswordEntry {
   clue: string;
 }
 
-/** Banco de palavras e dicas (sem acentos, maiúsculas). */
-export const CROSSWORD_BANK: CrosswordEntry[] = [
-  // Animais e natureza
-  { word: "ABELHA", clue: "Inseto que produz o mel" },
-  { word: "BALEIA", clue: "O maior animal dos oceanos" },
-  { word: "GIRASSOL", clue: "Flor que gira seguindo o Sol" },
-  { word: "TARTARUGA", clue: "Réptil lento de casco duro" },
-  { word: "MAMUTE", clue: "Elefante pré-histórico peludo" },
-  { word: "GOLFINHO", clue: "Mamífero marinho inteligente" },
-  { word: "ARARA", clue: "Papagaio colorido de bico forte" },
-  { word: "CORUJA", clue: "Ave noturna sábia dos desenhos" },
-  { word: "FORMIGA", clue: "Inseto operário que carrega folhas" },
-  { word: "PEDRA", clue: "Fragmento duro de rocha" },
-  { word: "MONTANHA", clue: "Elevação alta e rochosa" },
-  { word: "GELEIRA", clue: "Rio de gelo das montanhas" },
-  { word: "VULCAO", clue: "Montanha que cospe lava" },
-  { word: "OCEANO", clue: "Mar imenso entre os continentes" },
-  { word: "FLORESTA", clue: "Grande extensão de árvores" },
-  { word: "DESERTO", clue: "Terra seca de areia e pouca chuva" },
-  { word: "SEMENTE", clue: "Dela nasce a planta" },
-  { word: "RAIZ", clue: "Parte da planta que vai para baixo" },
-  { word: "CACTO", clue: "Planta espinhuda do deserto" },
-  { word: "PINGUIM", clue: "Ave de fraque que nada e não voa" },
-  // Comidas
-  { word: "BRIGADEIRO", clue: "Doce de leite condensado e chocolate" },
-  { word: "FEIJOADA", clue: "Prato de feijão preto com carne de porco" },
-  { word: "LASANHA", clue: "Massa em camadas com molho e queijo" },
-  { word: "PIPOCA", clue: "Milho que estoura no calor" },
-  { word: "TAMARINDO", clue: "Fruta de vagem marrom e polpa azedinha" },
-  { word: "GUARANA", clue: "Fruta que vira refrigerante" },
-  { word: "CUSCUZ", clue: "Prato nordestino de milho cozido no vapor" },
-  { word: "PAOQUEIJO", clue: "Pão mineiro assado com queijo" },
-  { word: "CHURRASCO", clue: "Carne assada na brasa" },
-  { word: "SUSHI", clue: "Rolinho japonês de arroz e peixe" },
-  { word: "EMPADA", clue: "Salgado de massa recheada" },
-  { word: "ACARAJE", clue: "Comida baiana de feijão fradinho" },
-  { word: "MELANCIA", clue: "Fruta grande e vermelha por dentro" },
-  { word: "TAPIOCA", clue: "Crepe de goma de mandioca" },
-  { word: "SORVETE", clue: "Sobremesa gelada de verão" },
-  // Objetos e casa
-  { word: "CHAVEIRO", clue: "Acessório que segura as chaves" },
-  { word: "GELADEIRA", clue: "Eletrodoméstico que guarda comida fria" },
-  { word: "LANTERNA", clue: "Luz portátil de mão" },
-  { word: "TESOURA", clue: "Corta papel e tecido" },
-  { word: "RELOGIO", clue: "Marcador de horas" },
-  { word: "ALMOFADA", clue: "Enfeite macio do sofá" },
-  { word: "CANETA", clue: "Escreve com tinta" },
-  { word: "BICICLETA", clue: "Veículo de duas rodas e pedais" },
-  { word: "ESCADA", clue: "Sobe-se por ela degrau a degrau" },
-  { word: "GARRAFA", clue: "Recipiente de vidro para líquidos" },
-  { word: "CHAPEU", clue: "Cobre a cabeça do Sol" },
-  { word: "SAPATO", clue: "Calçado fechado do pé" },
-  { word: "MOCHILA", clue: "Mala nas costas do estudante" },
-  { word: "PERFUME", clue: "Fragrância que se passa no corpo" },
-  { word: "LIVRO", clue: "Recheio de histórias e páginas" },
-  { word: "CADERNO", clue: "Onde o estudante escreve" },
-  { word: "LAPIS", clue: "Escreve e se apaga" },
-  { word: "MARTELO", clue: "Ferramenta de martelar" },
-  { word: "AGULHA", clue: "Costura com linha" },
-  // Lugares e mundo
-  { word: "BRASILIA", clue: "Capital do Brasil" },
-  { word: "SAOPAULO", clue: "Maior cidade do Brasil" },
-  { word: "AMAZONAS", clue: "Maior estado do Brasil em área" },
-  { word: "SERTAO", clue: "Interior seco do Nordeste" },
-  { word: "ELEFANTE", clue: "Animal de tromba" },
-  { word: "HOSPITAL", clue: "Onde se tratam os doentes" },
-  { word: "BIBLIOTECA", clue: "Casa dos livros" },
-  { word: "MERCADO", clue: "Onde se compra de tudo" },
-  { word: "PONTE", clue: "Liga as margens do rio" },
-  { word: "FAROL", clue: "Torre que guia os navios" },
-  { word: "AEROPORTO", clue: "Porto dos aviões" },
-  { word: "MUSEU", clue: "Guarda obras e memórias" },
-  { word: "PRAIA", clue: "Areia à beira do mar" },
-  { word: "CIRCO", clue: "Lona de palhaços e acrobatas" },
-  // Música, arte e diversão
-  { word: "VIOLAO", clue: "Instrumento de seis cordas" },
-  { word: "PIANO", clue: "Instrumento de teclas" },
-  { word: "TAMBORIM", clue: "Pequeno tambor do samba" },
-  { word: "SANFONA", clue: "Instrumento de fole do forró" },
-  { word: "MEGAFONE", clue: "Amplifica a voz do locutor" },
-  { word: "FREVO", clue: "Dança e ritmo de Pernambuco" },
-  { word: "SERTANEJO", clue: "Ritmo de duplas caipiras" },
-  { word: "POESIA", clue: "Texto em verso" },
-  { word: "FOTOGRAFIA", clue: "Arte de retratar com câmera" },
-  { word: "ESCULTURA", clue: "Obra de arte em três dimensões" },
-  { word: "CARNAVAL", clue: "A festa mais animada do país" },
-  { word: "FUTEBOL", clue: "Esporte de bola no pé" },
-  { word: "DOMINO", clue: "Jogo de pedras encostadas" },
-  { word: "XADREZ", clue: "Jogo de xeque e rei" },
-  { word: "ALGODAO", clue: "Fibra branca e macia de planta, usada em tecidos" },
-  { word: "BARRACA", clue: "Tenda de acampamento" },
-  { word: "FOGUETE", clue: "Sobe ao espaço com fogo" },
-  { word: "PATINS", clue: "Rodas nos pés para andar" },
-  { word: "COMETA", clue: "Astro de gelo com longa cauda luminosa" },
-  // Profissões e pessoas
-  { word: "PROFESSOR", clue: "Ensina na escola" },
-  { word: "MEDICO", clue: "Cuida da saúde" },
-  { word: "BOMBEIRO", clue: "Apaga incêndios" },
-  { word: "CIENTISTA", clue: "Pesquisa e descobre" },
-  { word: "JARDINEIRO", clue: "Cuida de plantas e jardins" },
-  { word: "ARTESAO", clue: "Faz artesanato" },
-  { word: "COZINHEIRO", clue: "Manda na cozinha" },
-  { word: "PILOTO", clue: "Dirige avião" },
-  { word: "ATOR", clue: "Interpreta personagens" },
-  { word: "PADEIRO", clue: "Faz o pão da manhã" },
-  // Corpo, saúde e dia a dia
-  { word: "CORACAO", clue: "Bate no peito" },
-  { word: "PULMAO", clue: "Órgão da respiração" },
-  { word: "ESQUELETO", clue: "Estrutura de ossos do corpo" },
-  { word: "CEREBRO", clue: "Comanda os pensamentos" },
-  { word: "MUSCULO", clue: "Contrai e move o corpo" },
-  { word: "SORRISO", clue: "Alegria nos lábios" },
-  { word: "VISAO", clue: "Sentido dos olhos" },
-  { word: "FEBRE", clue: "Temperatura alta do corpo" },
-  { word: "SONHO", clue: "História que a noite conta" },
-  { word: "ROUPA", clue: "Veste o corpo" },
-  { word: "CINZA", clue: "Cor entre o preto e o branco" },
-  { word: "PRIMAVERA", clue: "Estação das flores" },
-  { word: "INVERNO", clue: "Estação mais fria" },
-  { word: "CHUVA", clue: "Água que cai do céu" },
-  { word: "ARCOIRIS", clue: "Colorido após a chuva" },
-  { word: "NEVE", clue: "Flocos brancos do inverno" },
-  { word: "RELAMPAGO", clue: "Clarão do céu na tempestade" },
-  { word: "BRISA", clue: "Vento leve" },
-  { word: "NEVOA", clue: "Neblina baixa da manhã" },
-  // Vários
-  { word: "JORNAL", clue: "Notícias impressas" },
-  { word: "SEMENTES", clue: "Pequenos grãos que plantam o futuro" },
-  { word: "MOEDA", clue: "Dinheiro redondo de metal" },
-  { word: "TESOURO", clue: "Riqueza escondida dos piratas" },
-  { word: "BANDEIRA", clue: "Pano que representa um país" },
-  { word: "NAVE", clue: "Veículo espacial" },
-  { word: "FLOCO", clue: "Copo de neve" },
-  { word: "BOTAO", clue: "Fecha a camisa" },
-  { word: "ESCUDO", clue: "Proteção de guerra" },
-  { word: "SETA", clue: "Aponta a direção" },
-  { word: "PORTA", clue: "Entra e sai por ela" },
-  { word: "JANELA", clue: "Abertura de vidro da parede" },
-  { word: "TRAVESSEIRO", clue: "Apoio da cabeça na cama" },
-  { word: "COBERTOR", clue: "Aquece nas noites frias" },
-  { word: "MOINHO", clue: "Engenho que usa vento ou água para moer grãos" },
-  { word: "SAPATARIA", clue: "Loja de calçados" },
-];
-
-/* ------------------------------ Normalização ----------------------------- */
+/** Banco de palavras e dicas (sem acentos, maiúsculas).
+ *  Fica em wordlists/cruzadas.json — uma string "PALAVRA|Dica" por linha.
+ *  Para ampliar: acrescente linhas no JSON e rode node scripts/validar-bancos.mjs. */
+export const CROSSWORD_BANK: CrosswordEntry[] = (CRUZADAS_JSON as string[]).map((line) => {
+  const i = line.indexOf("|");
+  return { word: line.slice(0, i), clue: line.slice(i + 1) };
+});
 
 const norm = (text: string) =>
   text
