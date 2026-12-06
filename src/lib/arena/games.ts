@@ -13,7 +13,7 @@ export const GAMES: GameMeta[] = [
     maxPlayers: 12,
     ranked: true,
     practice: true,
-    modes: ["Duelo ou mata-mata", "Ranqueada", "Espectador", "Prática"],
+    modes: ["Mesas de até 4", "Ranqueada", "Espectador", "Prática"],
   },
   {
     key: "termo",
@@ -69,7 +69,7 @@ export const GAMES: GameMeta[] = [
     maxPlayers: 12,
     ranked: true,
     practice: true,
-    modes: ["Duelo ou mata-mata", "Ranqueada", "Espectador", "Prática"],
+    modes: ["Mesas de até 4", "Ranqueada", "Espectador", "Prática"],
   },
   {
     key: "sudoku",
@@ -111,7 +111,7 @@ export const GAMES: GameMeta[] = [
     maxPlayers: 12,
     ranked: true,
     practice: true,
-    modes: ["Duelo ou mata-mata", "Ranqueada", "Espectador", "Prática"],
+    modes: ["Mesas de até 4", "Ranqueada", "Espectador", "Prática"],
   },
   {
     key: "towers",
@@ -139,13 +139,13 @@ export const GAMES: GameMeta[] = [
     shortName: "Dominó",
     tagline: "Dominó de arrastar — encoste as pedras e bata antes",
     description:
-      "Dominó de arrastar (dupla-seis): quem tem a maior carroça abre o jogo, compre do monte quando não tiver pedra que case e bata primeiro. Jogo trancado, vence a mão mais leve. Com 3+ jogadores vira mata-mata.",
+      "Dominó de arrastar (dupla-seis): quem tem a maior carroça abre o jogo, compre do monte quando não tiver pedra que case e bata primeiro. Jogo trancado, vence a mão mais leve. Até 4 jogadores dividem a mesma mesa; com mais gente a sala se divide em mesas de 4.",
     color: "#fb7185",
     minPlayers: 2,
     maxPlayers: 12,
     ranked: true,
     practice: true,
-    modes: ["Duelo ou mata-mata", "Ranqueada", "Espectador", "Prática"],
+    modes: ["Mesas de até 4", "Ranqueada", "Espectador", "Prática"],
   },
   {
     key: "cruzadas",
@@ -198,7 +198,8 @@ export const PLAYER_RANGE: Record<GameKey, [number, number]> = {
 };
 
 /** A fila ranqueada forma partidas com este tamanho (jogos de duelo são
- *  sempre 1x1 para o Elo funcionar; os demais aceitam a faixa toda). */
+ *  sempre 1x1 para o Elo funcionar; o Dominó junta até 4 na mesma mesa; os
+ *  demais aceitam a faixa toda). */
 export const RANKED_SIZES: Record<GameKey, [number, number]> = {
   velha: [2, 2],
   termo: [2, 12],
@@ -209,7 +210,7 @@ export const RANKED_SIZES: Record<GameKey, [number, number]> = {
   cacapalavras: [2, 12],
   sinuca: [2, 2],
   towers: [2, 2],
-  domino: [2, 2],
+  domino: [2, 4],
   cruzadas: [2, 12],
 };
 
@@ -219,7 +220,12 @@ export function isValidGame(value: string): value is GameKey {
 
 /** Jogos de duelo: 3+ jogadores = mata-mata automático. */
 export function isDuelGame(game: GameKey): boolean {
-  return game === "velha" || game === "batalha" || game === "sinuca" || game === "domino";
+  return game === "velha" || game === "batalha" || game === "sinuca";
+}
+
+/** Jogos de mesa: a sala se divide em mesas de até 4 jogadores (Dominó). */
+export function isTableGame(game: GameKey): boolean {
+  return game === "domino";
 }
 
 export function rankLabel(rating: number): { tier: string; color: string } {

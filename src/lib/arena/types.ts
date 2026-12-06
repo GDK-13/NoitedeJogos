@@ -341,15 +341,21 @@ export interface TowersMatch {
 
 /* ------------------------------- Dominó -------------------------------- */
 
-export interface DominoMatch {
-  game: "domino";
+/** Uma mesa de dominó: de 2 a 4 jogadores jogando entre si. */
+export interface DominoTable {
+  /** Identificador da mesa ("m1", "m2"…). Prefixo de letra de propósito: o
+   *  Firebase transforma objetos com chaves "0","1","2" em arrays. */
+  id: string;
+  /** Jogadores da mesa, na ordem em que sentam (define o giro das vezes).
+   *  Array e não objeto porque a ordem importa. */
+  players: string[];
   phase: "playing" | "finished";
   /** Mãos: uid -> pedras codificadas (encodeTile). */
   hands: Record<string, number[]>;
-  /** Monte: pedras que ainda podem ser compradas. */
+  /** Monte: pedras que ainda podem ser compradas (vazio com 4 jogadores). */
   boneyard: number[];
   /** Lances na ordem (a cadeia/pontas derivam daqui). */
-  moves: { code: number; side: "left" | "right" }[];
+  moves: { code: number; side: "left" | "right"; by?: string }[];
   /** Valores abertos nas pontas (derivados, guardados para leitura rápida). */
   leftEnd: number;
   rightEnd: number;
@@ -366,9 +372,18 @@ export interface DominoMatch {
   blocked: boolean;
   /** Mensagem do último evento (compra, passe, lance). */
   message: string;
+  /** Pontos que o vencedor levou da mesa (soma das mãos dos outros). */
+  points: number;
+}
+
+export interface DominoMatch {
+  game: "domino";
+  /** "finished" quando TODAS as mesas terminaram. */
+  phase: "playing" | "finished";
+  /** Mesas da sala (todas jogam ao mesmo tempo). */
+  tables: Record<string, DominoTable>;
+  /** Pontos acumulados por jogador (o vencedor de cada mesa leva as mãos dos outros). */
   scores: Record<string, number>;
-  /** Presente quando a sala tem 3+ jogadores (mata-mata). */
-  stage?: DuelStage | null;
 }
 
 /* ------------------------------- Cruzadas ------------------------------- */

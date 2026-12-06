@@ -174,21 +174,44 @@ function normalizeMatch(raw: MatchState | null): MatchState | null {
       if (raw.stage === undefined) patch.stage = null;
       break;
     case "domino": {
-      if (!raw.hands) patch.hands = {};
-      if (!Array.isArray(raw.boneyard)) patch.boneyard = [];
-      if (!Array.isArray(raw.moves)) patch.moves = [];
+      // O Firebase descarta arrays/objetos vazios (monte vazio com 4
+      // jogadores, mão do vencedor, lista de lances no início…). Recompõe
+      // cada mesa para o resto do código nunca ler undefined.
       if (!raw.scores) patch.scores = {};
-      if (typeof raw.leftEnd !== "number") patch.leftEnd = -1;
-      if (typeof raw.rightEnd !== "number") patch.rightEnd = -1;
-      if (typeof raw.turn !== "string") patch.turn = "";
-      if (typeof raw.starter !== "string") patch.starter = "";
-      if (typeof raw.openingTile !== "number") patch.openingTile = 0;
-      if (typeof raw.passedInRow !== "number") patch.passedInRow = 0;
-      if (raw.winnerId === undefined) patch.winnerId = null;
-      if (typeof raw.blocked !== "boolean") patch.blocked = false;
-      if (typeof raw.message !== "string") patch.message = "";
       if (raw.phase !== "playing" && raw.phase !== "finished") patch.phase = "playing";
-      if (raw.stage === undefined) patch.stage = null;
+      if (raw.tables && typeof raw.tables === "object") {
+        const fixed: Record<string, unknown> = {};
+        for (const [id, table] of Object.entries(raw.tables as Record<string, any>)) {
+          if (!table || typeof table !== "object") continue;
+          const players: string[] = Array.isArray(table.players) ? table.players : [];
+          const hands: Record<string, number[]> = {};
+          for (const uid of players) {
+            hands[uid] = Array.isArray(table.hands?.[uid]) ? table.hands[uid] : [];
+          }
+          fixed[id] = {
+            ...table,
+            id: typeof table.id === "string" ? table.id : id,
+            players,
+            hands,
+            boneyard: Array.isArray(table.boneyard) ? table.boneyard : [],
+            moves: Array.isArray(table.moves) ? table.moves : [],
+            leftEnd: typeof table.leftEnd === "number" ? table.leftEnd : -1,
+            rightEnd: typeof table.rightEnd === "number" ? table.rightEnd : -1,
+            turn: typeof table.turn === "string" ? table.turn : "",
+            starter: typeof table.starter === "string" ? table.starter : "",
+            openingTile: typeof table.openingTile === "number" ? table.openingTile : 0,
+            passedInRow: typeof table.passedInRow === "number" ? table.passedInRow : 0,
+            winnerId: table.winnerId ?? null,
+            blocked: typeof table.blocked === "boolean" ? table.blocked : false,
+            message: typeof table.message === "string" ? table.message : "",
+            points: typeof table.points === "number" ? table.points : 0,
+            phase: table.phase === "finished" ? "finished" : "playing",
+          };
+        }
+        patch.tables = fixed;
+      } else {
+        patch.tables = {};
+      }
       break;
     }
     case "cruzadas": {
@@ -910,9 +933,7 @@ export async function claimForfeit(
       ? { winnerId: winnerUid, draw: false }
       : room.game === "batalha" || room.game === "sinuca"
         ? { winnerId: winnerUid }
-        : room.game === "domino"
-          ? { winnerId: winnerUid, phase: "finished" }
-          : {},
+        : {},
   );
 }
 

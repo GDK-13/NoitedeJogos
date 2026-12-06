@@ -2,7 +2,8 @@
 
 import { Skull, Swords, Trophy, Users } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { DEFAULT_ROUNDS, GAMES, PLAYER_RANGE, isDuelGame } from "@/lib/arena/games";
+import { DEFAULT_ROUNDS, GAMES, PLAYER_RANGE, isDuelGame, isTableGame } from "@/lib/arena/games";
+import { dominoTableSizes, dominoTablesLabel } from "@/lib/arena/domino";
 import type { GameKey, GameSettings, Room, TowersMode } from "@/lib/arena/types";
 import { GameIcon } from "./GameIcon";
 import { cn } from "@/lib/utils";
@@ -111,6 +112,11 @@ export function roomFormatLabel(room: Room): string {
     if (settings.format === "matamata") return "Mata-mata";
     return "Todos juntos";
   }
+  if (isTableGame(room.game)) {
+    // Mesas conforme quem está na sala; antes de encher, mostra o limite.
+    const count = Object.keys(room.players ?? {}).length || room.maxPlayers;
+    return dominoTablesLabel(Math.max(2, Math.min(room.maxPlayers, count)));
+  }
   if (isDuelGame(room.game)) return room.maxPlayers > 2 ? "Mata-mata" : "Duelo 1x1";
   return settings.mode === "royale" ? "Battle Royale" : "Clássico";
 }
@@ -209,7 +215,13 @@ export function GameConfigFields({
             <span>{hardMax}</span>
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-            {duel
+            {isTableGame(game)
+              ? maxPlayers <= 4
+                ? maxPlayers <= 2
+                  ? "Duelo clássico 1 contra 1."
+                  : `Todos na mesma mesa (${maxPlayers} jogadores).`
+                : `Mesas de até 4 na mesma sala — com ${maxPlayers} jogadores: ${dominoTableSizes(maxPlayers).join(" + ")}.`
+              : duel
               ? maxPlayers > 2
                 ? "3+ jogadores = mata-mata: duelos 1x1, quem perde está fora."
                 : "Duelo clássico 1 contra 1."
@@ -329,6 +341,39 @@ export function GameConfigFields({
               </span>
             </button>
           </div>
+        ) : isTableGame(game) ? (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => patch({ maxPlayers: Math.min(4, Math.max(2, maxPlayers)) })}
+              className={cn(
+                "rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-all",
+                maxPlayers <= 4
+                  ? "border-arena-lime bg-arena-lime/10 text-arena-lime"
+                  : "border-border/60 text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Mesa única
+              <span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">
+                2 a 4 jogadores juntos
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => patch({ maxPlayers: Math.max(5, maxPlayers) })}
+              className={cn(
+                "rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-all",
+                maxPlayers > 4
+                  ? "border-arena-lime bg-arena-lime/10 text-arena-lime"
+                  : "border-border/60 text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Várias mesas
+              <span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">
+                De 4 em 4, na mesma sala
+              </span>
+            </button>
+          </div>
         ) : duel ? (
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -392,6 +437,13 @@ export function GameConfigFields({
             </button>
           </div>
         )}
+        {isTableGame(game) && maxPlayers > 2 ? (
+          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+            Cada mesa joga a sua partida ao mesmo tempo, com pedras próprias. O
+            vencedor de cada mesa leva os pontos das mãos dos outros jogadores
+            dela. A divisão acontece na hora de começar, conforme quem está na sala.
+          </p>
+        ) : null}
         {duel && maxPlayers > 2 ? (
           <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
             Duelos sequenciais: o vencedor fica na mesa e encara o próximo da

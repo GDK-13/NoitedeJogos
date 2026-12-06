@@ -2,7 +2,6 @@ import type {
   AdedonhaMatch,
   BattleshipMatch,
   CrosswordMatch,
-  DominoMatch,
   ForcaMatch,
   GameKey,
   GameSettings,
@@ -23,7 +22,7 @@ import {
   flatGrid,
   generateCrossword,
 } from "./crossword";
-import { dealDomino } from "./domino";
+import { createDominoMatch } from "./domino";
 import { generateWordSearch } from "./wordsearch";
 import {
   randomAdedonhaCategories,
@@ -75,8 +74,7 @@ export function createMatch(
   // mata-mata é uma escolha (format "matamata") porque o padrão é todo
   // mundo empilhando ao mesmo tempo.
   const stage =
-    ((game === "velha" || game === "batalha" || game === "sinuca" || game === "domino") &&
-      uids.length > 2) ||
+    ((game === "velha" || game === "batalha" || game === "sinuca") && uids.length > 2) ||
     (game === "towers" && !royale && settings.format === "matamata" && uids.length > 2)
       ? createStage(uids)
       : null;
@@ -265,28 +263,11 @@ export function createMatch(
       return match;
     }
     case "domino": {
-      // Dominó de arrastar: sempre 1x1 (mata-mata com 3+).
-      const players = duelUids.length >= 2 ? duelUids : uids;
-      const deal = dealDomino(players);
-      const match: DominoMatch = {
-        game: "domino",
-        phase: "playing",
-        hands: deal.hands,
-        boneyard: deal.boneyard,
-        moves: [],
-        leftEnd: -1,
-        rightEnd: -1,
-        turn: deal.starter,
-        starter: deal.starter,
-        openingTile: deal.openingTile,
-        passedInRow: 0,
-        winnerId: null,
-        blocked: false,
-        message: `${ordered.find((p) => p.uid === deal.starter)?.name ?? "Jogador"} tem a maior carroça e abre o jogo.`,
-        scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
-        stage,
-      };
-      return match;
+      // Dominó de arrastar: mesas de até 4 jogadores, todas na mesma sala.
+      // 2 a 4 jogadores = uma mesa; acima disso agrupa de 4 em 4 (11 → 4+4+3).
+      const nameOf = (uid: string) =>
+        ordered.find((player) => player.uid === uid)?.name ?? "Jogador";
+      return createDominoMatch(uids, nameOf);
     }
     case "cruzadas": {
       const difficulty = settings.difficulty ?? "medio";

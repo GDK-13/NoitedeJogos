@@ -273,6 +273,7 @@ export function DominoPractice() {
           selected !== null && tileMatchesSide(selected, "right", chain.leftEnd, chain.rightEnd)
         }
         active={!finished}
+        lastCode={state.moves.length ? state.moves[state.moves.length - 1].code : null}
       />
 
       <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-muted-foreground">

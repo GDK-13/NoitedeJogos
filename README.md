@@ -18,7 +18,7 @@ espectadores, ranking Elo e modo prática.
   - **Clássico** — todos jogam juntos, pontuação acumulada (Termo, Forca,
     Adedonha, Sudoku, Caça-Palavras, Cruzadas) ou duelo 1x1 (Velha, Batalha,
     Sinuca, Dominó).
-  - **Mata-mata / Battle Royale** — nos duelos (Velha, Batalha, Sinuca, Dominó)
+  - **Mata-mata / Battle Royale** — nos duelos (Velha, Batalha, Sinuca)
     com 3+ jogadores: duelos sequenciais, quem perde está fora, o vencedor encara
     o próximo até sobrar um campeão. Nos jogos de festa: metade é eliminada a
     cada rodada até restar um sobrevivente.
@@ -43,10 +43,13 @@ espectadores, ranking Elo e modo prática.
   a parte desequilibrada cai rolando, o resto fica de pé, e tudo é
   recalculado em cascata. Perto do limite, a torre **balança** avisando que
   está quase caindo.
-- **Dominó de arrastar (dupla-seis):** quem tem a maior carroça abre o jogo
-  jogando ela; sem pedra que case, compre do monte; monte vazio, passe a vez.
-  Bateu (ficou sem pedras) venceu; jogo trancado, vence a mão mais leve.
-  Com 3+ jogadores vira mata-mata.
+- **Dominó de arrastar (dupla-seis):** quem tem a maior carroça abre o jogo jogando
+  ela; sem pedra que case, compre do monte; monte vazio, passe a vez. Bateu (ficou
+  sem pedras) venceu e leva a soma das mãos dos outros; jogo trancado, vence a mão
+  mais leve. **Mesas de até 4:** até 4 jogadores dividem a mesma mesa; com mais
+  gente a sala se divide em mesas de 4 que jogam ao mesmo tempo (11 → 4+4+3,
+  6 → 4+2; ninguém fica sozinho: 5 → 3+2). Quem desconectou na própria vez pode
+  ser substituído por uma jogada automática dos colegas de mesa.
 - **Cruzadas (palavras cruzadas):** a mesma cruzada para todos — preencha
   pelas dicas antes do relógio zerar. Palavra certa +10, palavra completa
   errada −2, cruzada inteira +50. A dificuldade muda o tempo e o número de
