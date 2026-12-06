@@ -82,6 +82,12 @@ function normalizeMatch(raw: MatchState | null): MatchState | null {
       if (!raw.symbols) patch.symbols = {};
       if (typeof raw.moves !== "number") patch.moves = 0;
       if (raw.stage === undefined) patch.stage = null;
+      // `winnerId: null` e `line: null` são descartados pelo Firebase — sem
+      // recompor, um EMPATE voltava como `winnerId === undefined` e travava
+      // o avanço do mata-mata (o duelo não repetia e a sala congelava).
+      if (raw.winnerId === undefined) patch.winnerId = null;
+      if (raw.line === undefined) patch.line = null;
+      if (typeof raw.draw !== "boolean") patch.draw = false;
       break;
     case "termo":
       if (!raw.attempts) patch.attempts = {};
@@ -167,6 +173,67 @@ function normalizeMatch(raw: MatchState | null): MatchState | null {
       if (typeof raw.kitchen !== "boolean") patch.kitchen = false;
       if (raw.stage === undefined) patch.stage = null;
       break;
+    case "domino": {
+      if (!raw.hands) patch.hands = {};
+      if (!Array.isArray(raw.boneyard)) patch.boneyard = [];
+      if (!Array.isArray(raw.moves)) patch.moves = [];
+      if (!raw.scores) patch.scores = {};
+      if (typeof raw.leftEnd !== "number") patch.leftEnd = -1;
+      if (typeof raw.rightEnd !== "number") patch.rightEnd = -1;
+      if (typeof raw.turn !== "string") patch.turn = "";
+      if (typeof raw.starter !== "string") patch.starter = "";
+      if (typeof raw.openingTile !== "number") patch.openingTile = 0;
+      if (typeof raw.passedInRow !== "number") patch.passedInRow = 0;
+      if (raw.winnerId === undefined) patch.winnerId = null;
+      if (typeof raw.blocked !== "boolean") patch.blocked = false;
+      if (typeof raw.message !== "string") patch.message = "";
+      if (raw.phase !== "playing" && raw.phase !== "finished") patch.phase = "playing";
+      if (raw.stage === undefined) patch.stage = null;
+      break;
+    }
+    case "cruzadas": {
+      if (!Array.isArray(raw.grid)) patch.grid = [];
+      if (!Array.isArray(raw.words)) patch.words = [];
+      if (!raw.players) patch.players = {};
+      if (!raw.scores) patch.scores = {};
+      if (typeof raw.endsAt !== "number") patch.endsAt = Date.now() + 7 * 60_000;
+      if (typeof raw.royale !== "boolean") patch.royale = false;
+      if (raw.eliminated === undefined) patch.eliminated = null;
+      if (typeof raw.royaleRound !== "number") patch.royaleRound = 1;
+      // `solved: []` é descartado pelo Firebase — recompor senão a próxima
+      // transação quebra lendo undefined.
+      if (raw.players) {
+        const fixed: Record<string, unknown> = {};
+        let changed = false;
+        for (const [uid, state] of Object.entries(raw.players)) {
+          if (state && typeof state === "object") {
+            const st = state as {
+              grid?: string[];
+              solved?: number[];
+              score?: number;
+              finishedAt?: number | null;
+            };
+            if (
+              st.grid === undefined ||
+              st.solved === undefined ||
+              st.score === undefined ||
+              st.finishedAt === undefined
+            ) {
+              changed = true;
+              fixed[uid] = {
+                ...st,
+                grid: Array.isArray(st.grid) ? st.grid : [],
+                solved: Array.isArray(st.solved) ? st.solved : [],
+                score: st.score ?? 0,
+                finishedAt: st.finishedAt ?? null,
+              };
+            }
+          }
+        }
+        if (changed) patch.players = { ...raw.players, ...fixed };
+      }
+      break;
+    }
     case "towers": {
       if (!raw.players) patch.players = {};
       if (!raw.scores) patch.scores = {};
@@ -843,7 +910,9 @@ export async function claimForfeit(
       ? { winnerId: winnerUid, draw: false }
       : room.game === "batalha" || room.game === "sinuca"
         ? { winnerId: winnerUid }
-        : {},
+        : room.game === "domino"
+          ? { winnerId: winnerUid, phase: "finished" }
+          : {},
   );
 }
 
@@ -1242,7 +1311,7 @@ export async function applyRatings(room: Room): Promise<MatchResult | null> {
     rankedPlayers.map((entry) => [entry.uid, entry.score]),
   );
   const ranks = ranksFromScores(scores);
-  const isDuel = room.game === "velha" || room.game === "batalha";
+  const isDuel = room.game === "velha" || room.game === "batalha" || room.game === "domino";
   const deltas: Record<string, number> = {};
 
   if (isDuel && ranks.length === 2) {

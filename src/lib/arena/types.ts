@@ -7,7 +7,9 @@ export type GameKey =
   | "sudoku"
   | "cacapalavras"
   | "sinuca"
-  | "towers";
+  | "towers"
+  | "domino"
+  | "cruzadas";
 
 export type RoomStatus = "waiting" | "playing" | "finished";
 export type PlayerRole = "host" | "mod" | "player";
@@ -192,14 +194,27 @@ export interface AdedonhaMatch {
   royale?: boolean;
   /** Modo battle royale: uids já eliminados. */
   eliminated?: string[];
-  roundResults?: null | {
-    uid: string;
-    name: string;
-    category: string;
-    answer: string;
-    points: number;
-    status: "valid" | "dup" | "invalid" | "empty";
-  }[];
+  /** Pontuação de antes da rodada em curso — base para recalcular os
+   *  pontos quando uma palavra é anulada por denúncia. */
+  baseScores?: Record<string, number>;
+  /** Denúncias da rodada: chave `${uid do autor}:${índice da categoria}`
+   *  → uids de quem denunciou. A palavra cai quando a maioria dos outros
+   *  jogadores concorda. */
+  reports?: Record<string, string[]>;
+  roundResults?: null | AdedonhaRoundResult[];
+}
+
+export interface AdedonhaRoundResult {
+  uid: string;
+  name: string;
+  category: string;
+  answer: string;
+  points: number;
+  /** `reported`: anulada por denúncia da maioria. */
+  status: "valid" | "dup" | "invalid" | "empty" | "reported";
+  /** Denúncias recebidas e quantas faltam para anular (só se houver). */
+  reports?: number;
+  needed?: number;
 }
 
 export interface Ship {
@@ -275,7 +290,9 @@ export type MatchState =
   | SudokuMatch
   | WordSearchMatch
   | SinucaMatch
-  | TowersMatch;
+  | TowersMatch
+  | DominoMatch
+  | CrosswordMatch;
 
 /* ----------------------------- Tricky Towers ---------------------------- */
 
@@ -320,6 +337,74 @@ export interface TowersMatch {
   royaleRound?: number;
   /** Presente quando a sala usa formato mata-mata (3+ jogadores). */
   stage?: DuelStage | null;
+}
+
+/* ------------------------------- Dominó -------------------------------- */
+
+export interface DominoMatch {
+  game: "domino";
+  phase: "playing" | "finished";
+  /** Mãos: uid -> pedras codificadas (encodeTile). */
+  hands: Record<string, number[]>;
+  /** Monte: pedras que ainda podem ser compradas. */
+  boneyard: number[];
+  /** Lances na ordem (a cadeia/pontas derivam daqui). */
+  moves: { code: number; side: "left" | "right" }[];
+  /** Valores abertos nas pontas (derivados, guardados para leitura rápida). */
+  leftEnd: number;
+  rightEnd: number;
+  /** Vez de jogar. */
+  turn: string;
+  /** Quem abriu o jogo. */
+  starter: string;
+  /** Pedra obrigatória da primeira jogada (a que deu a saída). */
+  openingTile: number;
+  /** Passes seguidos (jogo trancado quando atinge o nº de jogadores). */
+  passedInRow: number;
+  winnerId: string | null;
+  /** true quando o jogo trancou (todos passaram). */
+  blocked: boolean;
+  /** Mensagem do último evento (compra, passe, lance). */
+  message: string;
+  scores: Record<string, number>;
+  /** Presente quando a sala tem 3+ jogadores (mata-mata). */
+  stage?: DuelStage | null;
+}
+
+/* ------------------------------- Cruzadas ------------------------------- */
+
+export interface CrosswordWord {
+  word: string;
+  clue: string;
+  r: number;
+  c: number;
+  dir: "H" | "V";
+}
+
+export interface CrosswordPlayerState {
+  /** Grade pessoal (letras minúsculas; "" = vazia; "#" = quadrado preto). */
+  grid: string[];
+  /** Palavras resolvidas (índices na lista `words`). */
+  solved: number[];
+  score: number;
+  finishedAt: number | null;
+}
+
+export interface CrosswordMatch {
+  game: "cruzadas";
+  phase: "playing" | "finished";
+  /** Linhas da grade: letra já dada, "." = casa vazia, "#" = preto. */
+  grid: string[];
+  words: CrosswordWord[];
+  players: Record<string, CrosswordPlayerState>;
+  scores: Record<string, number>;
+  endsAt: number;
+  difficulty?: "facil" | "medio" | "dificil";
+  /** Modo battle royale ativo. */
+  royale?: boolean;
+  /** Modo battle royale: uids já eliminados. */
+  eliminated?: string[];
+  royaleRound?: number;
 }
 
 /* -------------------------------- Sinuca -------------------------------- */

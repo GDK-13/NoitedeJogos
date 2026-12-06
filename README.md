@@ -1,7 +1,7 @@
 # Noite de Jogos — jogos online com amigos
 
 Site estático para jogar com a galera no celular ou no PC, feito para ser publicado no
-**GitHub Pages**. Tem oito jogos, salas com código de 6 letras, chat, moderação,
+**GitHub Pages**. Tem onze jogos, salas com código de 6 letras, chat, moderação,
 espectadores, ranking Elo e modo prática.
 
 > O GitHub Pages só entrega arquivos estáticos. Para o multiplayer em tempo real, o projeto
@@ -10,15 +10,17 @@ espectadores, ranking Elo e modo prática.
 
 ## O que tem
 
-- **8 jogos, todos para até 12 jogadores:** Jogo da Velha, Termo, Forca, Adedonha,
-  Batalha Naval, Sudoku, Caça-Palavras e **Sinuca (8-ball americano com física
-  realista)**.
+- **11 jogos, todos para até 12 jogadores:** Jogo da Velha, Termo, Forca, Adedonha,
+  Batalha Naval, Sudoku, Caça-Palavras, Sinuca (8-ball americano com física
+  realista), Tricky Towers (física peça a peça), **Dominó de arrastar** e
+  **Cruzadas (palavras cruzadas)**.
 - **Dois formatos de partida:**
   - **Clássico** — todos jogam juntos, pontuação acumulada (Termo, Forca,
-    Adedonha, Sudoku, Caça-Palavras) ou duelo 1x1 (Velha, Batalha, Sinuca).
-  - **Mata-mata / Battle Royale** — nos duelos (Velha, Batalha, Sinuca) com 3+
-    jogadores: duelos sequenciais, quem perde está fora, o vencedor encara o
-    próximo até sobrar um campeão. Nos jogos de festa: metade é eliminada a
+    Adedonha, Sudoku, Caça-Palavras, Cruzadas) ou duelo 1x1 (Velha, Batalha,
+    Sinuca, Dominó).
+  - **Mata-mata / Battle Royale** — nos duelos (Velha, Batalha, Sinuca, Dominó)
+    com 3+ jogadores: duelos sequenciais, quem perde está fora, o vencedor encara
+    o próximo até sobrar um campeão. Nos jogos de festa: metade é eliminada a
     cada rodada até restar um sobrevivente.
 - **Sinuca com regras americanas (WPA 8-ball):** mesa aberta após a quebra, grupos
   (lisas × listradas) definidos na primeira bola encaçapada legalmente, bola na
@@ -28,9 +30,28 @@ espectadores, ranking Elo e modo prática.
   lateral com throw, tabelas com restituição dependente da velocidade e caçapas
   com bocas — a bola pode bater na boca e não cair. A simulação é determinística:
   quem assiste vê a mesma tacada recalculada no próprio navegador.
-- **Termo com dicionário:** a tentativa precisa ser uma palavra que existe
-  (dicionário com 700+ palavras) e dá para clicar num quadrado da linha atual
-  para editar a letra naquela posição (setas ← → movem o cursor).
+- **Termo com dicionário:** a tentativa precisa ser uma palavra que existe. O
+  dicionário aceita **8 mil+ palavras** (dicionário IME-USP + lista de
+  frequência) e a palavra secreta sai de uma base curada de **3 mil+ palavras
+  comuns** — dá para clicar num quadrado da linha atual para editar a letra
+  naquela posição (setas ← → movem o cursor). Para importar mais palavras
+  (arquivo `.txt` ou URL), use `scripts/importar-palavras.mjs` (detalhes em
+  [Importar palavras do Termo](#importar-palavras-do-termo)).
+- **Tricky Towers com física de verdade:** cada peça é um corpo que precisa de
+  apoio — dá para balancear peças na beirada e fazer **pontes entre duas
+  torres** (o peso se divide entre os apoios). A torre tomba no pivô fraco: só
+  a parte desequilibrada cai rolando, o resto fica de pé, e tudo é
+  recalculado em cascata. Perto do limite, a torre **balança** avisando que
+  está quase caindo.
+- **Dominó de arrastar (dupla-seis):** quem tem a maior carroça abre o jogo
+  jogando ela; sem pedra que case, compre do monte; monte vazio, passe a vez.
+  Bateu (ficou sem pedras) venceu; jogo trancado, vence a mão mais leve.
+  Com 3+ jogadores vira mata-mata.
+- **Cruzadas (palavras cruzadas):** a mesma cruzada para todos — preencha
+  pelas dicas antes do relógio zerar. Palavra certa +10, palavra completa
+  errada −2, cruzada inteira +50. A dificuldade muda o tempo e o número de
+  palavras (Fácil 5 min/6 · Médio 7 min/8 · Difícil 9 min/10). Pode jogar no
+  formato clássico ou battle royale.
 - **Salas com código:** o anfitrião cria a sala, define o jogo, o número de jogadores e se
   a partida é ranqueada. O código aparece na tela e pode ser copiado como convite.
 - **Perfil:** nome e foto de perfil (upload de imagem ou avatar rápido), salvos no
@@ -45,9 +66,11 @@ espectadores, ranking Elo e modo prática.
 - **Chat de sala:** conversa durante o lobby e a partida, com silenciamento.
 - **Modo prática:** todos os jogos têm um modo solo para treinar sem Firebase.
 - **Responsivo:** layout mobile-first com controles adaptados — teclado na tela e botões
-  grandes no celular (com vibração de resposta no Android); no PC, cada jogo aceita teclado
-  físico: A-Z na Forca, setas + 1-9 no Sudoku, R gira o navio na Batalha Naval,
-  setas/espaço na Sinuca.
+  grandes no celular (com vibração de resposta no Android). No Tricky Towers, além dos
+  botões, dá para jogar com gestos no canvas: **arraste** para os lados para mover a
+  peça, **toque** para girar e **deslize para baixo** para acelerar a queda. No PC,
+  cada jogo aceita teclado físico: A-Z na Forca, setas + 1-9 no Sudoku, R gira o navio
+  na Batalha Naval, setas/espaço na Sinuca, ←→↑Z/X no Tricky Towers.
 - **Tema claro/escuro** com preferência salva no navegador.
 
 ## Stack
@@ -225,11 +248,15 @@ Com `emulator: true`, o app conecta o Auth em `127.0.0.1:9099` e o Database em
   repetida vale 5; inválida ou vazia vale 0.
 - **Batalha Naval:** posicione cinco navios e atire alternadamente. Afundou toda a frota,
   venceu.
-- **Sudoku:** mesma grade para todos. Acerto +10, erro −5, completar +50. O primeiro a
-  resolver leva a corrida.
+- **Sudoku:** mesma grade para todos. Acerto +10, erro −5, completar +50. O
+  cronômetro acompanha a dificuldade: **Fácil 4 min · Médio 6 min · Difícil
+  7 min**. O primeiro a resolver leva a corrida.
 - **Caça-Palavras:** a mesma grade para todos. Cada palavra encontrada vale 10 e fica
   marcada com a cor de quem achou.
-- **Jogo da Velha:** três em linha. Simples e rápido, com revanche.
+- **Jogo da Velha:** três em linha. Simples e rápido, com revanche. No
+  mata-mata, empate repete o duelo (a ordem inverte para trocar quem começa).
+- **Dominó:** pedras encostadas nas pontas, compre do monte sem jogo, bata
+  antes do adversário.
 - **Sinuca (8-ball americano/WPA):** quebra com a branca atrás da linha de saída, mesa
   aberta até a primeira encaçapada definir lisas ou listradas. Encaçapou bola do grupo,
   continua na mesa. Falta (branca na caçapa, bola errada primeiro, nenhuma bola na
@@ -262,12 +289,52 @@ src/
     games/shared/     Tabuleiros e peças reutilizáveis
   lib/arena/          Tipos, Firebase, salas, matchmaking, Elo, motores dos jogos
   lib/arena/sinuca.ts Motor de física da sinuca (deslizamento, spin, throw, tabelas)
+  lib/arena/towers.ts Física do Tricky Towers (apoio, fluxo de peso, pivô, cascata)
+  lib/arena/domino.ts Regras do dominó (distribuição, cadeia, trancamento)
+  lib/arena/crossword.ts Gerador de cruzadas + banco de palavras e dicas
+  lib/arena/wordlists/  Listas importadas do Termo (respostas + dicionário)
+scripts/
+  importar-palavras.mjs  Importador de palavras do Termo (.txt ou URL)
+  test-towers.ts         Testes da física do Tricky Towers (bun scripts/test-towers.ts)
+  test-crossword.ts      Testes do gerador de cruzadas (bun scripts/test-crossword.ts)
 public/
   firebase-config.js  Configuração pública do Firebase
   .nojekyll           Necessário para o GitHub Pages servir _next/
 database.rules.json   Regras do Realtime Database
 firebase.json         Configuração do emulador
 ```
+
+## Importar palavras do Termo
+
+A base do Termo é dividida em duas listas, ambas em
+`src/lib/arena/wordlists/`:
+
+- **`termo-respostas.json`** — palavras que podem ser a **palavra secreta**.
+  Só entram palavras comuns (vindas de listas de frequência), para o jogo
+  continuar justo.
+- **`termo-validos.json`** — palavras que valem como **tentativa** (o
+  dicionário completo — pode ter palavra rara).
+
+As ~750 palavras originais da lista curada continuam valendo para as duas
+coisas (a união acontece em `src/lib/arena/words.ts`).
+
+Para importar de qualquer fonte (arquivo ou URL), rode um dos comandos:
+
+```bash
+# palavras comuns (lista de frequência: "palavra" ou "palavra 12345" por linha)
+node scripts/importar-palavras.mjs comuns     palavras.txt
+node scripts/importar-palavras.mjs comuns-url https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/pt_br/pt_br_50k.txt
+
+# dicionário completo (qualquer lista, uma palavra por linha, com ou sem acento)
+node scripts/importar-palavras.mjs dicionario  dicionario.txt --top 3000
+node scripts/importar-palavras.mjs dicionario-url https://www.ime.usp.br/~pf/dicios/br-utf8.txt
+```
+
+O script normaliza tudo (minúsculas, sem acento, só A-Z, 5 letras), acumula
+com o que já existe (sem duplicar) e atualiza os JSONs. Fontes públicas úteis:
+
+- Dicionário português (IME-USP): <https://www.ime.usp.br/~pf/dicios/>
+- Frequência (OpenSubtitles): <https://github.com/hermitdave/FrequencyWords>
 
 ## Limitações e segurança
 
@@ -304,7 +371,10 @@ O nome "arena" aparece em alguns componentes.
 **Como adiciono um jogo novo?**
 Crie um componente em `src/components/arena/games/`, adicione o estado do jogo em
 `src/lib/arena/types.ts`, a fábrica em `src/lib/arena/matchFactory.ts` e o caso no
-`RoomScreen`. O restante (sala, chat, ranking, espectador) é reaproveitado.
+`RoomScreen`. O restante (sala, chat, ranking, espectador) é reaproveitado. Os jogos
+Dominó e Cruzadas são bons exemplos completos (motor em `lib/arena/`, componente
+online em `games/`, prática em `games/practice/` e registro em `games.ts`,
+`GameIcon.tsx`, `GameConfigFields.tsx` e `online.ts`).
 
 **Por que o site mostra "modo prática"?**
 O Firebase ainda não foi configurado. Preencha `public/firebase-config.js` seguindo o

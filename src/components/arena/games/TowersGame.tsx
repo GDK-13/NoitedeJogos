@@ -9,6 +9,7 @@ import {
   Crown,
   Eye,
   Flag,
+  RotateCcw,
   RotateCw,
   Skull,
 } from "lucide-react";
@@ -45,6 +46,7 @@ import { keepFocus } from "@/lib/arena/utils";
 import { Avatar } from "../Avatar";
 import { Timer } from "../Timer";
 import { TowersCanvas } from "./shared/TowersCanvas";
+import { useTowersGestures } from "./shared/useTowersGestures";
 import {
   useTowersEngine,
   type TowersLockResult,
@@ -108,7 +110,7 @@ function HoldButton({
         clear();
         onHold(false);
       }}
-      className="grid h-12 place-items-center rounded-xl border border-border/60 bg-background/50 text-muted-foreground transition-colors active:border-arena-violet/60 active:bg-arena-violet/15 active:text-arena-violet"
+      className="grid h-14 w-full touch-manipulation select-none place-items-center rounded-xl border border-border/60 bg-background/50 text-muted-foreground transition-all active:scale-95 active:border-arena-violet/60 active:bg-arena-violet/15 active:text-arena-violet sm:h-12"
     >
       {children}
     </button>
@@ -226,15 +228,23 @@ export function TowersGame({
       if (current.round !== round || current.seed !== seed) return;
       if (current.stage && (current.stage.duelCount ?? 1) !== duelCount) return;
       const prevMine = current.players?.[myUid];
-      if ((prevMine?.placed ?? 0) !== result.placed - 1) return;
+      // evento velho (de antes de uma ressincronização): ignora
+      if (result.placed < (prevMine?.placed ?? 0)) return;
 
       const mode = current.mode;
       const prevLives = prevMine?.lives ?? 3;
+      // survival: cada bloco que cai no vazio custa uma vida
       const lives =
-        mode === "survival" ? Math.max(0, prevLives - (result.fell > 0 ? 1 : 0)) : prevLives;
+        mode === "survival" ? Math.max(0, prevLives - result.fell) : prevLives;
+      // altura só vale com a torre parada (senão uma peça balançando contaria)
       const crossed =
-        mode === "corrida" && !prevMine?.crossedAt && result.height >= current.goal;
-      const done = mode === "maratona" && result.placed >= current.quota;
+        mode === "corrida" &&
+        !prevMine?.crossedAt &&
+        result.settled &&
+        result.height >= current.goal;
+      const done =
+        Boolean(prevMine?.done) ||
+        (mode === "maratona" && result.placed >= current.quota && result.settled);
       const out = mode === "survival" && lives <= 0;
 
       const players: Record<string, TowersPlayerState> = {
@@ -283,12 +293,14 @@ export function TowersGame({
       const mode = match.mode;
       const local = localRef.current;
       const crossed =
-        mode === "corrida" && !local.crossedAt && result.height >= match.goal;
+        mode === "corrida" &&
+        !local.crossedAt &&
+        result.settled &&
+        result.height >= match.goal;
       const lives =
-        mode === "survival"
-          ? Math.max(0, local.lives - (result.fell > 0 ? 1 : 0))
-          : local.lives;
-      const done = mode === "maratona" && result.placed >= match.quota;
+        mode === "survival" ? Math.max(0, local.lives - result.fell) : local.lives;
+      const quotaReached = mode === "maratona" && result.placed >= match.quota;
+      const done = local.done || (quotaReached && result.settled);
       const out = mode === "survival" && lives <= 0;
 
       localRef.current = {
@@ -303,10 +315,17 @@ export function TowersGame({
         setShake((n) => n + 1);
       }
 
-      pendingRef.current.push(result);
-      if (pendingRef.current.length > 12) pendingRef.current.shift();
+      // Junta eventos se a rede não acompanha — sem perder peças caídas.
+      const queue = pendingRef.current;
+      const tail = queue[queue.length - 1];
+      if (queue.length >= 8 && tail) {
+        queue[queue.length - 1] = { ...result, fell: result.fell + tail.fell };
+      } else {
+        queue.push(result);
+      }
       flushQueue();
-      return !crossed && !done && !out;
+      // para de gerar peças ao cruzar, esgotar a cota ou perder todas as vidas
+      return !crossed && !quotaReached && !out && !local.crossedAt;
     },
     [match.mode, match.goal, match.quota, flushQueue],
   );
@@ -320,6 +339,20 @@ export function TowersGame({
   });
 
   /* ------------------------------ Controles ------------------------------- */
+
+  // Gestos de toque no canvas: arrastar move, tocar gira, deslizar para
+  // baixo acelera a queda desta peça.
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const cellPxRef = useRef(0);
+  useTowersGestures({
+    targetRef: stageRef,
+    enabled: canPlay,
+    viewCols: 14,
+    cellPxRef,
+    move: engine.move,
+    rotate: engine.rotate,
+    dropFast: () => engine.setSoftDrop(true),
+  });
 
   useEffect(() => {
     if (!canPlay) return;
@@ -721,18 +754,19 @@ export function TowersGame({
       {/* torre principal + laterais */}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_170px]">
         <div
+          ref={stageRef}
           key={shake}
           className={cn(
-            "relative mx-auto aspect-[3/4] w-full max-w-sm overflow-hidden rounded-2xl border border-border/60 bg-slate-950/60 lg:max-w-none",
+            "relative mx-auto aspect-[3/4] w-full max-w-sm touch-none overflow-hidden rounded-2xl border border-border/60 bg-slate-950/60 lg:max-w-none",
             shake ? "animate-pop" : "",
           )}
         >
           <TowersCanvas
             flat={viewedState?.pieces ?? []}
-            piece={isViewingMe ? engine.pieceView : null}
+            live={isViewingMe ? engine.getView : null}
             goal={match.mode === "corrida" ? match.goal : null}
             crossed={Boolean(viewedState?.crossedAt)}
-            version={viewedState?.placed ?? 0}
+            cellPxRef={isViewingMe ? cellPxRef : undefined}
           />
           {viewedPlayer ? (
             <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full border border-border/60 bg-background/70 px-2 py-1 text-[10px] font-medium backdrop-blur">
@@ -809,7 +843,15 @@ export function TowersGame({
               }}
               repeat
             >
-              <ArrowLeft size={18} />
+              <ArrowLeft size={20} />
+            </HoldButton>
+            <HoldButton
+              label="Girar ao contrário"
+              onHold={(down) => {
+                if (down) engine.rotate(-1);
+              }}
+            >
+              <RotateCcw size={20} />
             </HoldButton>
             <HoldButton
               label="Girar"
@@ -817,7 +859,7 @@ export function TowersGame({
                 if (down) engine.rotate(1);
               }}
             >
-              <RotateCw size={18} />
+              <RotateCw size={20} />
             </HoldButton>
             <HoldButton
               label="Direita"
@@ -826,17 +868,23 @@ export function TowersGame({
               }}
               repeat
             >
-              <ArrowRight size={18} />
+              <ArrowRight size={20} />
             </HoldButton>
+          </div>
+          <div className="mx-auto w-full max-w-xs">
             <HoldButton
               label="Descer rápido"
               onHold={(down) => engine.setSoftDrop(down)}
             >
-              <ArrowDown size={18} />
+              <ArrowDown size={20} />
             </HoldButton>
           </div>
-          <p className="hidden text-center text-[10px] text-muted-foreground sm:block">
-            ⌨ ← → movem · ↑/X gira · Z gira ao contrário · ↓/espaço acelera a queda
+          <p className="text-center text-[10px] leading-relaxed text-muted-foreground">
+            📱 No canvas: arraste para os lados, toque para girar, deslize para
+            baixo para acelerar
+            <span className="hidden sm:inline">
+              {" "}· no PC: ← → movem · ↑/X gira · Z gira ao contrário · ↓/espaço acelera
+            </span>
           </p>
         </>
       ) : null}
@@ -1093,7 +1141,6 @@ const MiniTower = memo(function MiniTower({
           goal={goal}
           crossed={Boolean(state?.crossedAt)}
           mini
-          version={state?.placed ?? 0}
         />
       </span>
     </button>

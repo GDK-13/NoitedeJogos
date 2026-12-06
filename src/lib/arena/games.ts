@@ -133,6 +133,34 @@ export const GAMES: GameMeta[] = [
       "Prática",
     ],
   },
+  {
+    key: "domino",
+    name: "Dominó",
+    shortName: "Dominó",
+    tagline: "Dominó de arrastar — encoste as pedras e bata antes",
+    description:
+      "Dominó de arrastar (dupla-seis): quem tem a maior carroça abre o jogo, compre do monte quando não tiver pedra que case e bata primeiro. Jogo trancado, vence a mão mais leve. Com 3+ jogadores vira mata-mata.",
+    color: "#fb7185",
+    minPlayers: 2,
+    maxPlayers: 12,
+    ranked: true,
+    practice: true,
+    modes: ["Duelo ou mata-mata", "Ranqueada", "Espectador", "Prática"],
+  },
+  {
+    key: "cruzadas",
+    name: "Cruzadas",
+    shortName: "Cruzadas",
+    tagline: "Palavras cruzadas de verdade, contra o relógio",
+    description:
+      "A mesma cruzada para todos: preencha as palavras pelas dicas antes do tempo acabar. Palavra certa vale pontos, palavra completa errada desconta. Fácil, Médio ou Difícil — clássico ou battle royale.",
+    color: "#facc15",
+    minPlayers: 2,
+    maxPlayers: 12,
+    ranked: true,
+    practice: true,
+    modes: ["2 a 12 jogadores", "Dificuldade", "Ranqueada", "Prática"],
+  },
 ];
 
 export const GAME_MAP = Object.fromEntries(
@@ -151,6 +179,8 @@ export const DEFAULT_ROUNDS: Record<GameKey, number> = {
   cacapalavras: 1,
   sinuca: 1,
   towers: 1,
+  domino: 1,
+  cruzadas: 1,
 };
 
 export const PLAYER_RANGE: Record<GameKey, [number, number]> = {
@@ -163,6 +193,8 @@ export const PLAYER_RANGE: Record<GameKey, [number, number]> = {
   cacapalavras: [2, 12],
   sinuca: [2, 12],
   towers: [2, 12],
+  domino: [2, 12],
+  cruzadas: [2, 12],
 };
 
 /** A fila ranqueada forma partidas com este tamanho (jogos de duelo são
@@ -177,6 +209,8 @@ export const RANKED_SIZES: Record<GameKey, [number, number]> = {
   cacapalavras: [2, 12],
   sinuca: [2, 2],
   towers: [2, 2],
+  domino: [2, 2],
+  cruzadas: [2, 12],
 };
 
 export function isValidGame(value: string): value is GameKey {
@@ -185,7 +219,7 @@ export function isValidGame(value: string): value is GameKey {
 
 /** Jogos de duelo: 3+ jogadores = mata-mata automático. */
 export function isDuelGame(game: GameKey): boolean {
-  return game === "velha" || game === "batalha" || game === "sinuca";
+  return game === "velha" || game === "batalha" || game === "sinuca" || game === "domino";
 }
 
 export function rankLabel(rating: number): { tier: string; color: string } {

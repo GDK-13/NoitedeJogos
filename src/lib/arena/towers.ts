@@ -1,25 +1,27 @@
 import type { TowersMode } from "./types";
 
 /* ==========================================================================
- * Tricky Towers — torres de blocos com "física" determinística.
+ * Tricky Towers — torres de blocos com física de corpo rígido.
  *
  * Todas as peças vêm de uma sequência compartilhada (mesmo seed para todos
- * os jogadores) e a estabilidade é calculada por centro de massa:
- *  - o tabuleiro é um conjunto de células ocupadas (peças de tetris);
- *  - cada grupo de células conectadas é um corpo rígido apoiado na
- *    plataforma pelas células da base (y = 0 dentro da plataforma);
- *  - se o centro de massa do grupo sai da região de apoio (com uma pequena
- *    tolerância), o grupo INTEIRO tomba e cai;
- *  - o que ficar sem apoio cai em cascata, até estabilizar.
- * Como tudo é função do estado (peças colocadas), todos os clientes chegam
- * exatamente ao mesmo resultado — dá para confiar o cálculo a quem jogou a
- * peça, como a sinuca faz com a tacada.
+ * os jogadores). A física de verdade (gravidade, atrito, colisão, tombo,
+ * ponte entre torres) roda no navegador de quem está jogando, em
+ * `towersSim.ts` (matter-js). Aqui ficam só as regras, as formas, a
+ * sequência de peças e o formato do estado compartilhado:
+ *
+ *   pieces = [id, forma, ângulo, x, y,  id, forma, ângulo, x, y, ...]
+ *
+ *  - x, y: centro de massa da peça em CÉLULAS (y para cima, 0 = topo da
+ *    plataforma, a plataforma ocupa as colunas 0..TOWERS_COLS);
+ *  - ângulo: radianos, positivo = sentido horário (igual ao canvas);
+ *  - id: índice da peça na sequência (identifica a peça entre snapshots,
+ *    o que deixa quem assiste animar suavemente cada bloco).
+ *
+ * Quem assiste não simula nada: só desenha (e interpola) o snapshot.
  * ========================================================================== */
 
 /** Largura da plataforma (colunas 0..TOWERS_COLS-1). Fora disso é vazio. */
 export const TOWERS_COLS = 10;
-/** Tolerância do centro de massa além do último apoio (em células). */
-export const TOWERS_GRACE = 0.3;
 /** Corrida: altura da linha de chegada. */
 export const TOWERS_GOAL = 18;
 /** Maratona: peças por jogador. */
@@ -36,10 +38,6 @@ export const TOWERS_ROUND_MS: Record<TowersMode, number> = {
 export const TOWERS_ROYALE_ROUND_MS = 80_000;
 /** Battle royale: limite duro de rodadas. */
 export const TOWERS_ROYALE_MAX_ROUNDS = 8;
-/** Velocidade de queda (ms por célula) e descida rápida. */
-export const TOWERS_FALL_MS = 460;
-export const TOWERS_SOFT_MS = 65;
-
 /** Pontos por colocação em cada rodada (1º, 2º, ...). */
 export const TOWERS_POINTS = [12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 1, 1];
 
@@ -66,6 +64,21 @@ const BASE_SHAPES: [number, number][][] = [
   [[0, 0], [1, 0], [1, 1], [1, 2]],              // 4 · J
   [[1, 0], [2, 0], [0, 1], [1, 1]],              // 5 · S
   [[0, 0], [1, 0], [1, 1], [2, 1]],              // 6 · Z
+];
+
+/**
+ * Cada peça é decomposta em poucos retângulos (o mínimo possível): menos
+ * emendas internas = contato mais limpo e pilha mais estável na física.
+ * [x, y, largura, altura] em células, y para cima, mesma origem de BASE_SHAPES.
+ */
+export const SHAPE_RECTS: [number, number, number, number][][] = [
+  [[0, 0, 4, 1]],                       // I
+  [[0, 0, 2, 2]],                       // O
+  [[0, 0, 3, 1], [1, 1, 1, 1]],         // T
+  [[0, 0, 1, 3], [1, 0, 1, 1]],         // L
+  [[1, 0, 1, 3], [0, 0, 1, 1]],         // J
+  [[1, 0, 2, 1], [0, 1, 2, 1]],         // S
+  [[0, 0, 2, 1], [1, 1, 2, 1]],         // Z
 ];
 
 function rotateCells(cells: [number, number][]): [number, number][] {
@@ -144,210 +157,95 @@ export function randomTowerSeed(): number {
 
 /* --------------------------- Estado da torre ----------------------------- */
 
-export function cellKey(x: number, y: number): string {
-  return `${x},${y}`;
-}
+/** Números por peça no vetor achatado: [id, forma, ângulo, x, y]. */
+export const TOWERS_STRIDE = 5;
 
-/** Reconstrói o mapa de células (chave -> índice da peça 1-based) do vetor achatado. */
-export function cellsFromFlat(flat: number[]): Map<string, number> {
-  const cells = new Map<string, number>();
-  for (let i = 0; i + 3 < flat.length; i += 4) {
-    const [shape, rot, x, y] = [flat[i], flat[i + 1], flat[i + 2], flat[i + 3]];
-    absoluteCells(shape, rot, x, y).forEach(([cx, cy]) => {
-      cells.set(cellKey(cx, cy), i / 4 + 1);
-    });
-  }
-  return cells;
-}
-
-/** Altura da torre (células) a partir do vetor achatado. */
-export function towerHeightFromFlat(flat: number[]): number {
-  let top = -1;
-  for (let i = 0; i + 3 < flat.length; i += 4) {
-    for (const [, cy] of absoluteCells(flat[i], flat[i + 1], flat[i + 2], flat[i + 3])) {
-      if (cy > top) top = cy;
-    }
-  }
-  return top + 1;
-}
-
-/** Colisão da peça com o que já existe. */
-export function collides(
-  cells: Map<string, number>,
-  shape: number,
-  rot: number,
-  x: number,
-  y: number,
-): boolean {
-  return absoluteCells(shape, rot, x, y).some(([cx, cy]) =>
-    cells.has(cellKey(cx, cy)),
-  );
-}
-
-/**
- * Altura final de repouso da peça caindo na coluna `x`, ou null se não há
- * apoio nenhum embaixo (a peça cai no vazio, fora da plataforma).
- */
-export function landingY(
-  cells: Map<string, number>,
-  shape: number,
-  rot: number,
-  x: number,
-): number | null {
-  const piece = SHAPES[shape][rot];
-  const columnTop = (colX: number): number => {
-    // topo da pilha na coluna: maior y ocupado + 1 (plataforma = 0)
-    const scanTop = 140;
-    if (colX < 0 || colX >= TOWERS_COLS) {
-      // fora da plataforma: só vale se houver blocos na coluna
-      let top = -1;
-      for (let y = scanTop; y >= 0; y--) {
-        if (cells.has(cellKey(colX, y))) {
-          top = y;
-          break;
-        }
-      }
-      return top < 0 ? Number.NEGATIVE_INFINITY : top + 1;
-    }
-    let top = -1;
-    for (let y = scanTop; y >= 0; y--) {
-      if (cells.has(cellKey(colX, y))) {
-        top = y;
-        break;
-      }
-    }
-    return Math.max(top + 1, 0);
-  };
-
-  let best: number | null = null;
-  for (const [cx, cy] of piece) {
-    const support = columnTop(x + cx);
-    if (support === Number.NEGATIVE_INFINITY) continue;
-    const rest = support - cy;
-    if (best === null || rest > best) best = rest;
-  }
-  return best;
-}
-
-export interface IncomingPiece {
-  shape: number;
-  rot: number;
+/** Pose de uma peça: centro de massa (x, y em células, y para cima). */
+export interface TowerPose {
+  id: number;
+  s: number;
+  a: number;
   x: number;
   y: number;
 }
 
-export interface SettleOutcome {
-  /** Vetor achatado sobrevivente [forma, rot, x, y, ...]. */
-  flat: number[];
-  /** Peças que tombaram/caíram (0 = torre estável). */
-  fell: number;
-  /** Altura da torre após assentar. */
-  height: number;
+export function posesFromFlat(flat: number[]): TowerPose[] {
+  const poses: TowerPose[] = [];
+  for (let i = 0; i + TOWERS_STRIDE - 1 < flat.length; i += TOWERS_STRIDE) {
+    poses.push({
+      id: flat[i],
+      s: flat[i + 1],
+      a: flat[i + 2],
+      x: flat[i + 3],
+      y: flat[i + 4],
+    });
+  }
+  return poses;
 }
 
-/**
- * Coloca a peça que chegou e assenta a física: remove grupos sem apoio e
- * grupos cujo centro de massa saiu da base, em cascata, até estabilizar.
- * Uma peça é sempre um corpo único (as 4 células são conectadas), então
- * grupos correspondem a conjuntos inteiros de peças.
- */
-export function settleTowers(
-  prevFlat: number[],
-  incoming: IncomingPiece | null,
-): SettleOutcome {
-  // 1) monta células + lista de peças
-  const pieces: IncomingPiece[] = [];
-  for (let i = 0; i + 3 < prevFlat.length; i += 4) {
-    pieces.push({ shape: prevFlat[i], rot: prevFlat[i + 1], x: prevFlat[i + 2], y: prevFlat[i + 3] });
-  }
-  if (incoming) pieces.push(incoming);
-
-  const cells = new Map<string, number>();
-  pieces.forEach((piece, index) => {
-    absoluteCells(piece.shape, piece.rot, piece.x, piece.y).forEach(([cx, cy]) => {
-      cells.set(cellKey(cx, cy), index + 1);
-    });
-  });
-
-  const dropped = new Set<number>();
-  const occupied = (x: number, y: number) => cells.has(cellKey(x, y));
-
-  // 2) cascata de estabilidade
-  for (let pass = 0; pass < 12; pass++) {
-    const visited = new Set<string>();
-    let removedAny = false;
-
-    for (const [key, pieceIndex] of cells) {
-      if (visited.has(key) || dropped.has(pieceIndex)) continue;
-      // flood fill 4-conectado
-      const stack = [key];
-      const component: [number, number][] = [];
-      const componentPieces = new Set<number>();
-      visited.add(key);
-      while (stack.length) {
-        const current = stack.pop()!;
-        const [cx, cy] = current.split(",").map(Number) as [number, number];
-        component.push([cx, cy]);
-        componentPieces.add(cells.get(current)!);
-        const neighbors: [number, number][] = [
-          [cx + 1, cy],
-          [cx - 1, cy],
-          [cx, cy + 1],
-          [cx, cy - 1],
-        ];
-        for (const [nx, ny] of neighbors) {
-          const nKey = cellKey(nx, ny);
-          if (nKey === key) continue;
-          if (cells.has(nKey) && !visited.has(nKey)) {
-            visited.add(nKey);
-            stack.push(nKey);
-          }
-        }
-      }
-
-      // apoio na plataforma: células em y=0 dentro das colunas da plataforma
-      const groundXs = component
-        .filter(([, cy]) => cy === 0)
-        .map(([cx]) => cx)
-        .filter((cx) => cx >= 0 && cx < TOWERS_COLS);
-
-      let unstable = false;
-      if (groundXs.length === 0) {
-        // flutuando (só acontece após remoções em cascata)
-        unstable = true;
-      } else {
-        // centro de massa x da região de apoio (casca convexa dos contatos)
-        const minX = Math.min(...groundXs);
-        const maxX = Math.max(...groundXs);
-        const com =
-          component.reduce((sum, [cx]) => sum + cx + 0.5, 0) / component.length;
-        if (com < minX + 0.5 - TOWERS_GRACE || com > maxX + 0.5 + TOWERS_GRACE) {
-          unstable = true;
-        }
-      }
-
-      if (unstable) {
-        for (const pieceIdx of componentPieces) dropped.add(pieceIdx);
-        for (const [cx, cy] of component) cells.delete(cellKey(cx, cy));
-        removedAny = true;
-      }
-    }
-
-    if (!removedAny) break;
-  }
-
-  // 3) reconstrói o vetor achatado e a altura
+export function flatFromPoses(poses: TowerPose[]): number[] {
   const flat: number[] = [];
-  let top = -1;
-  pieces.forEach((piece, index) => {
-    if (dropped.has(index + 1)) return;
-    flat.push(piece.shape, piece.rot, piece.x, piece.y);
-    for (const [, cy] of absoluteCells(piece.shape, piece.rot, piece.x, piece.y)) {
-      if (cy > top) top = cy;
-    }
-  });
+  for (const pose of poses) {
+    flat.push(pose.id, pose.s, pose.a, pose.x, pose.y);
+  }
+  return flat;
+}
 
-  return { flat, fell: dropped.size, height: top + 1 };
+/** Centro de massa da forma (células do sistema da forma, rotação 0). */
+export function shapeCom(shape: number): { x: number; y: number } {
+  const cells = SHAPES[shape][0];
+  let sx = 0;
+  let sy = 0;
+  for (const [cx, cy] of cells) {
+    sx += cx + 0.5;
+    sy += cy + 0.5;
+  }
+  return { x: sx / cells.length, y: sy / cells.length };
+}
+
+/** Gira um deslocamento (y para cima) pelo ângulo de tela (horário > 0). */
+export function rotateOffset(
+  dx: number,
+  dy: number,
+  angle: number,
+): [number, number] {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return [dx * c + dy * s, -dx * s + dy * c];
+}
+
+/** Centros das células de uma peça no mundo (células, y para cima). */
+export function poseCellCenters(pose: TowerPose): [number, number][] {
+  const com = shapeCom(pose.s);
+  return SHAPES[pose.s][0].map(([cx, cy]) => {
+    const [ox, oy] = rotateOffset(cx + 0.5 - com.x, cy + 0.5 - com.y, pose.a);
+    return [pose.x + ox, pose.y + oy] as [number, number];
+  });
+}
+
+/** Ponto mais alto (em células) de uma peça — usa os cantos das células. */
+export function poseTop(pose: TowerPose): number {
+  let top = -Infinity;
+  const half = Math.abs(Math.cos(pose.a)) * 0.5 + Math.abs(Math.sin(pose.a)) * 0.5;
+  for (const [, cy] of poseCellCenters(pose)) {
+    if (cy + half > top) top = cy + half;
+  }
+  return top;
+}
+
+/** Altura da torre (em blocos) a partir do vetor achatado. */
+export function towerHeightFromFlat(flat: number[]): number {
+  let top = 0;
+  for (const pose of posesFromFlat(flat)) {
+    const t = poseTop(pose);
+    if (t > top) top = t;
+  }
+  return Math.max(0, Math.floor(top + 0.05));
+}
+
+/** Ângulo normalizado para (-π, π] — mantém os números pequenos. */
+export function wrapAngle(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 /* --------------------------- Ranking da rodada --------------------------- */

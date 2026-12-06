@@ -14,6 +14,7 @@ import {
 import { keepFocus } from "@/lib/arena/utils";
 import { Button } from "@/components/ui/button";
 import { TowersCanvas } from "../shared/TowersCanvas";
+import { useTowersGestures } from "../shared/useTowersGestures";
 import {
   useTowersEngine,
   type TowersLockResult,
@@ -68,41 +69,38 @@ export function TowersPractice() {
 
   const handleLock = useCallback((result: TowersLockResult): boolean => {
     const before = stateRef.current;
+    // survival: cada bloco que cai no vazio custa uma vida
+    const livesAfter =
+      before.mode === "survival" ? Math.max(0, before.lives - result.fell) : before.lives;
+    // altura só vale com a torre parada (senão uma peça balançando contaria)
     const crossed =
-      before.mode === "corrida" && !before.crossedAt && result.height >= TOWERS_GOAL;
-    const lives =
-      before.mode === "survival"
-        ? Math.max(0, before.lives - (result.fell > 0 ? 1 : 0))
-        : before.lives;
-    const out = before.mode === "survival" && lives <= 0;
+      before.mode === "corrida" &&
+      !before.crossedAt &&
+      result.settled &&
+      result.height >= TOWERS_GOAL;
+    const quotaReached = before.mode === "maratona" && result.placed >= TOWERS_QUOTA;
+    const doneNow = quotaReached && result.settled;
+    const out = before.mode === "survival" && livesAfter <= 0;
 
     setState((current) => {
-      const crossedNow =
-        current.mode === "corrida" && !current.crossedAt && result.height >= TOWERS_GOAL;
-      const livesNow =
-        current.mode === "survival"
-          ? Math.max(0, current.lives - (result.fell > 0 ? 1 : 0))
-          : current.lives;
-      const doneNow = current.mode === "maratona" && result.placed >= TOWERS_QUOTA;
-      const outNow = current.mode === "survival" && livesNow <= 0;
       const next: LocalState = {
         ...current,
-        flat: result.void ? current.flat : result.flat,
+        flat: result.flat,
         height: result.height,
         placed: result.placed,
-        lives: livesNow,
-        crossedAt: crossedNow ? Date.now() : current.crossedAt,
+        lives: livesAfter,
+        crossedAt: crossed ? Date.now() : current.crossedAt,
         collapses: current.collapses + (result.fell > 0 ? 1 : 0),
-        done: doneNow,
-        out: outNow,
+        done: current.done || doneNow,
+        out: current.out || out,
         best: Math.max(current.best, result.height),
       };
-      if (crossedNow || doneNow || outNow) next.phase = "over";
+      if (crossed || doneNow || out) next.phase = "over";
       return next;
     });
 
-    const quotaReached = before.mode === "maratona" && result.placed >= TOWERS_QUOTA;
-    return !crossed && !quotaReached && !out;
+    // para de gerar peças ao cruzar, esgotar a cota ou perder todas as vidas
+    return !crossed && !quotaReached && !out && !before.crossedAt;
   }, []);
 
   const engine = useTowersEngine({
@@ -111,6 +109,20 @@ export function TowersPractice() {
     init: { placed: state.placed, flat: state.flat },
     resetKey: `${state.seed}-${state.mode}`,
     onLock: handleLock,
+  });
+
+  // Gestos de toque no canvas: arrastar move, tocar gira, deslizar para
+  // baixo acelera a queda desta peça.
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const cellPxRef = useRef(0);
+  useTowersGestures({
+    targetRef: stageRef,
+    enabled: canPlay,
+    viewCols: 14,
+    cellPxRef,
+    move: engine.move,
+    rotate: engine.rotate,
+    dropFast: () => engine.setSoftDrop(true),
   });
 
   // Fim por tempo.
@@ -224,13 +236,16 @@ export function TowersPractice() {
         {TOWERS_MODE_HINT[state.mode]}
       </p>
 
-      <div className="relative mx-auto aspect-[3/4] w-full max-w-sm overflow-hidden rounded-2xl border border-border/60 bg-slate-950/60">
+      <div
+        ref={stageRef}
+        className="relative mx-auto aspect-[3/4] w-full max-w-sm touch-none overflow-hidden rounded-2xl border border-border/60 bg-slate-950/60"
+      >
         <TowersCanvas
           flat={state.flat}
-          piece={engine.pieceView}
+          live={engine.getView}
           goal={goal}
           crossed={Boolean(state.crossedAt)}
-          version={state.placed}
+          cellPxRef={cellPxRef}
         />
         {state.phase === "over" ? (
           <div className="absolute inset-0 grid place-items-center bg-slate-950/70 backdrop-blur-sm">
@@ -263,24 +278,31 @@ export function TowersPractice() {
         <>
           <div className="mx-auto grid w-full max-w-xs grid-cols-4 gap-2">
             <TouchButton label="Esquerda" onDown={() => engine.move(-1)} repeat>
-              <ArrowLeft size={18} />
+              <ArrowLeft size={20} />
+            </TouchButton>
+            <TouchButton label="Girar ao contrário" onDown={() => engine.rotate(-1)}>
+              <RotateCcw size={20} />
             </TouchButton>
             <TouchButton label="Girar" onDown={() => engine.rotate(1)}>
-              <RotateCw size={18} />
+              <RotateCw size={20} />
             </TouchButton>
             <TouchButton label="Direita" onDown={() => engine.move(1)} repeat>
-              <ArrowRight size={18} />
+              <ArrowRight size={20} />
             </TouchButton>
+          </div>
+          <div className="mx-auto w-full max-w-xs">
             <TouchButton
               label="Descer rápido"
               onDown={() => engine.setSoftDrop(true)}
               onUp={() => engine.setSoftDrop(false)}
             >
-              <ArrowDown size={18} />
+              <ArrowDown size={20} />
             </TouchButton>
           </div>
-          <p className="hidden text-center text-[10px] text-muted-foreground sm:block">
-            ⌨ ← → movem · ↑/X gira · Z gira ao contrário · ↓/espaço acelera a queda
+          <p className="text-center text-[10px] leading-relaxed text-muted-foreground">
+            📱 No canvas: arraste para os lados, toque para girar, deslize para
+            baixo para acelerar
+            <span className="hidden sm:inline"> · no PC: ← → movem · ↑/X gira · Z gira ao contrário · ↓/espaço acelera</span>
           </p>
         </>
       ) : null}
@@ -323,8 +345,8 @@ function TouchButton({
         onDown();
         if (repeat) {
           timerRef.current = setTimeout(() => {
-            intervalRef.current = setInterval(onDown, 130);
-          }, 280);
+            intervalRef.current = setInterval(onDown, 120);
+          }, 260);
         }
       }}
       onPointerUp={() => {
@@ -339,7 +361,7 @@ function TouchButton({
         clear();
         onUp?.();
       }}
-      className="grid h-12 place-items-center rounded-xl border border-border/60 bg-background/50 text-muted-foreground transition-colors active:border-arena-violet/60 active:bg-arena-violet/15 active:text-arena-violet"
+      className="grid h-14 w-full touch-manipulation select-none place-items-center rounded-xl border border-border/60 bg-background/50 text-muted-foreground transition-all active:scale-95 active:border-arena-violet/60 active:bg-arena-violet/15 active:text-arena-violet sm:h-12"
     >
       {children}
     </button>

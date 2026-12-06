@@ -90,7 +90,7 @@ export function buildSettings(draft: RoomConfigDraft): GameSettings {
     draft.game === "forca" ||
     draft.game === "adedonha" ||
     (isTowers && !draft.royale && !draft.towersDuel);
-  const hasDifficulty = draft.game === "sudoku";
+  const hasDifficulty = draft.game === "sudoku" || draft.game === "cruzadas";
   const settings: GameSettings = {
     rounds: hasRounds ? draft.rounds : (DEFAULT_ROUNDS[draft.game] ?? 1),
     mode: royaleActive ? "royale" : "normal",
@@ -142,7 +142,7 @@ export function GameConfigFields({
   const royaleActive = isTowers ? royale : duel ? autoLadder : royale;
   const hasRounds =
     game === "termo" || game === "forca" || game === "adedonha" || (isTowers && !royale && !towersDuel);
-  const hasDifficulty = game === "sudoku";
+  const hasDifficulty = game === "sudoku" || game === "cruzadas";
 
   function patch(next: Partial<RoomConfigDraft>) {
     onChange({ ...draft, ...next });
@@ -456,9 +456,27 @@ export function GameConfigFields({
                 )}
               >
                 {option === "facil" ? "Fácil" : option === "medio" ? "Médio" : "Difícil"}
+                <span className="ml-1.5 font-mono text-[10px] font-normal text-muted-foreground">
+                  {game === "sudoku"
+                    ? option === "facil"
+                      ? "4 min"
+                      : option === "medio"
+                        ? "6 min"
+                        : "7 min"
+                    : option === "facil"
+                      ? "5 min · 6 palavras"
+                      : option === "medio"
+                        ? "7 min · 8 palavras"
+                        : "9 min · 10 palavras"}
+                </span>
               </button>
             ))}
           </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+            {game === "sudoku"
+              ? "O cronômetro acompanha a dificuldade: Fácil 4 min · Médio 6 min · Difícil 7 min."
+              : "Tempo e palavras acompanham a dificuldade: Fácil 5 min/6 palavras · Médio 7 min/8 · Difícil 9 min/10."}
+          </p>
         </div>
       ) : null}
     </div>

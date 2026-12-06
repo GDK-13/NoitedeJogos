@@ -1,15 +1,23 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Check, Eye, Hand, Send } from "lucide-react";
+import { AlertCircle, Ban, Check, Eye, Flag, Hand, Send } from "lucide-react";
 import { toast } from "sonner";
 import type {
   AdedonhaMatch,
+  AdedonhaRoundResult,
   MatchResult,
   Room,
   RoomPlayer,
 } from "@/lib/arena/types";
-import { normalize, randomAdedonhaCategories, randomAdedonhaLetter } from "@/lib/arena/words";
+import { randomAdedonhaCategories, randomAdedonhaLetter } from "@/lib/arena/words";
+import {
+  ADEDONHA_SCORING_MS,
+  ADEDONHA_WRITE_MS,
+  reportKey,
+  reportsNeeded,
+  scoreAdedonhaRound,
+} from "@/lib/arena/adedonha";
 import { ranksFromScores } from "@/lib/arena/elo";
 import { eliminateBottom, royaleDone, royaleRanking } from "@/lib/arena/royale";
 import { serverNow } from "@/lib/arena/firebase";
@@ -21,64 +29,36 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { focusFirstEmptyInput, handleFieldNavigation, hasFinePointerNow } from "@/lib/arena/hooks";
 
-type ResultStatus = "valid" | "dup" | "invalid" | "empty";
-
-interface RoundResult {
-  uid: string;
-  name: string;
-  category: string;
-  answer: string;
-  points: number;
-  status: ResultStatus;
-}
-
+/** Placar da rodada. `match.scores` aqui é a pontuação de ANTES da rodada. */
 function computeResults(match: AdedonhaMatch, room: Room) {
-  const results: RoundResult[] = [];
   const eliminated = new Set(match.eliminated ?? []);
   const players = Object.values(room.players ?? {}).filter(
     (p) => !eliminated.has(p.uid),
   );
-  const letter = match.letter.toLowerCase();
+  return scoreAdedonhaRound(
+    {
+      letter: match.letter,
+      categories: match.categories,
+      answers: match.answers ?? {},
+      baseScores: match.scores ?? {},
+      reports: match.reports,
+    },
+    players,
+  );
+}
 
-  for (const player of players) {
-    const answers = match.answers?.[player.uid] ?? {};
-    for (const category of match.categories) {
-      const raw = (answers[category] ?? "").trim();
-      const normalized = normalize(raw);
-      let status: ResultStatus = "empty";
-      let points = 0;
-      if (normalized) {
-        if (!normalized.startsWith(letter)) {
-          status = "invalid";
-        } else {
-          const duplicated = players.some(
-            (other) =>
-              other.uid !== player.uid &&
-              normalize((match.answers?.[other.uid] ?? {})[category] ?? "") === normalized,
-          );
-          status = duplicated ? "dup" : "valid";
-          points = duplicated ? 5 : 10;
-        }
-      }
-      results.push({
-        uid: player.uid,
-        name: player.name,
-        category,
-        answer: raw,
-        points,
-        status,
-      });
-    }
-  }
-
-  const scores = { ...match.scores };
-  for (const player of players) {
-    const gained = results
-      .filter((result) => result.uid === player.uid)
-      .reduce((sum, result) => sum + result.points, 0);
-    scores[player.uid] = (scores[player.uid] ?? 0) + gained;
-  }
-  return { results, scores };
+/** Entra na fase de pontuação: guarda a base para recalcular denúncias. */
+function enterScoring(match: AdedonhaMatch, room: Room): AdedonhaMatch {
+  const { results, scores } = computeResults({ ...match, reports: {} }, room);
+  return {
+    ...match,
+    phase: "scoring",
+    baseScores: { ...match.scores },
+    reports: {},
+    roundResults: results,
+    scores,
+    roundEndsAt: serverNow() + ADEDONHA_SCORING_MS,
+  };
 }
 
 const ROYALE_MAX_ROUNDS = 8;
@@ -186,11 +166,7 @@ export function AdedonhaGame({
         (uid) => !eliminated.has(uid),
       ).length;
       if (Object.values(next.submitted).filter(Boolean).length >= playerCount) {
-        const { results, scores } = computeResults(next, room);
-        next.phase = "scoring";
-        next.roundResults = results;
-        next.scores = scores;
-        next.roundEndsAt = Date.now() + 8000;
+        return enterScoring(next, room);
       }
       return next;
     });
@@ -203,7 +179,31 @@ export function AdedonhaGame({
     if (!me || submitted) return;
     void updateMatch((current) => {
       if (current.game !== "adedonha" || current.phase !== "writing") return;
-      return { ...current, roundEndsAt: Date.now() } satisfies AdedonhaMatch;
+      return { ...current, roundEndsAt: serverNow() } satisfies AdedonhaMatch;
+    });
+  }
+
+  /** Denuncia (ou desfaz a denúncia de) uma palavra de outro jogador. */
+  function toggleReport(result: AdedonhaRoundResult, categoryIndex: number) {
+    if (!me || spectator || iAmOut || result.uid === me.uid) return;
+    const key = reportKey(result.uid, categoryIndex);
+    void updateMatch((current) => {
+      if (current.game !== "adedonha" || current.phase !== "scoring") return;
+      const target = (current.roundResults ?? []).find(
+        (entry) => entry.uid === result.uid && entry.category === result.category,
+      );
+      // só dá para denunciar palavra que começa com a letra (valid/dup/reported)
+      if (!target || !["valid", "dup", "reported"].includes(target.status)) return;
+      const voters = new Set(current.reports?.[key] ?? []);
+      if (voters.has(me.uid)) voters.delete(me.uid);
+      else voters.add(me.uid);
+      const reports = { ...(current.reports ?? {}), [key]: [...voters] };
+      // recalcula do zero a partir da pontuação de antes da rodada
+      const { results, scores } = computeResults(
+        { ...current, scores: current.baseScores ?? current.scores, reports },
+        roomRef.current,
+      );
+      return { ...current, reports, roundResults: results, scores } satisfies AdedonhaMatch;
     });
   }
 
@@ -213,14 +213,7 @@ export function AdedonhaGame({
       if (serverNow() >= match.roundEndsAt) {
         void updateMatch((current) => {
           if (current.game !== "adedonha" || current.phase !== "writing") return;
-          const { results, scores } = computeResults(current, roomRef.current);
-          return {
-            ...current,
-            phase: "scoring",
-            roundResults: results,
-            scores,
-            roundEndsAt: Date.now() + 8000,
-          } satisfies AdedonhaMatch;
+          return enterScoring(current, roomRef.current);
         });
       }
     }, 500);
@@ -259,8 +252,10 @@ export function AdedonhaGame({
               answers: Object.fromEntries(survivors.map((uid) => [uid, {}])),
               submitted: Object.fromEntries(survivors.map((uid) => [uid, false])),
               phase: "writing",
-              roundEndsAt: Date.now() + 60_000,
+              roundEndsAt: serverNow() + ADEDONHA_WRITE_MS,
               roundResults: null,
+              baseScores: {},
+              reports: {},
             } satisfies AdedonhaMatch;
           }
 
@@ -279,8 +274,10 @@ export function AdedonhaGame({
               Object.keys(current.scores).map((uid) => [uid, false]),
             ),
             phase: "writing",
-            roundEndsAt: Date.now() + 60_000,
+            roundEndsAt: serverNow() + ADEDONHA_WRITE_MS,
             roundResults: null,
+            baseScores: {},
+            reports: {},
           } satisfies AdedonhaMatch;
         });
         if (committed?.game === "adedonha" && committed.phase === "finished") {
@@ -294,6 +291,16 @@ export function AdedonhaGame({
   const results = useMemo(() => match.roundResults ?? [], [match.roundResults]);
   const myScore = me ? match.scores?.[me.uid] ?? 0 : 0;
   const roundOver = match.phase === "scoring" || match.phase === "finished";
+  // denunciar só na tela de pontuação, para quem está na disputa
+  const canReport =
+    !spectator &&
+    !iAmOut &&
+    Boolean(me) &&
+    match.phase === "scoring" &&
+    reportsNeeded(
+      Object.keys(room.players ?? {}).filter((uid) => !(match.eliminated ?? []).includes(uid))
+        .length,
+    ) > 0;
 
   return (
     <div className="space-y-4">
@@ -326,7 +333,9 @@ export function AdedonhaGame({
             </span>
           ) : null}
         </div>
-        {match.phase === "writing" ? <Timer target={match.roundEndsAt} /> : null}
+        {match.phase === "writing" || match.phase === "scoring" ? (
+          <Timer target={match.roundEndsAt} />
+        ) : null}
       </div>
 
       <div className="flex items-center justify-center gap-3">
@@ -430,54 +439,112 @@ export function AdedonhaGame({
       ) : (
         <div className="space-y-3">
           <div className="rounded-2xl border border-border/60 bg-background/30 p-3">
-            <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+            <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
               Respostas da rodada
             </p>
+            {canReport ? (
+              <p className="mb-2 text-[10px] leading-snug text-muted-foreground">
+                Palavra inventada? Toque na bandeira <Flag size={10} className="inline" /> para
+                denunciar. Ela só é anulada se a maioria dos outros jogadores concordar.
+              </p>
+            ) : null}
             <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
-              {results
+              {[...results]
                 .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name))
-                .map((result, index) => (
-                  <div
-                    key={`${result.uid}-${result.category}-${index}`}
-                    className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] hover:bg-muted/30"
-                  >
-                    <Avatar
-                      avatar={room.players?.[result.uid]?.avatar ?? "🦊"}
-                      name={result.name}
-                      size={20}
-                    />
-                    <span className="w-16 shrink-0 truncate font-medium">{result.name}</span>
-                    <span className="w-16 shrink-0 truncate text-muted-foreground">
-                      {result.category}
-                    </span>
-                    <span
-                      className={cn(
-                        "min-w-0 flex-1 truncate",
-                        result.status === "invalid" && "text-arena-red line-through",
-                      )}
+                .map((result, index) => {
+                  const categoryIndex = match.categories.indexOf(result.category);
+                  const reportable =
+                    canReport &&
+                    result.uid !== me?.uid &&
+                    ["valid", "dup", "reported"].includes(result.status);
+                  const iReported = Boolean(
+                    me &&
+                      (match.reports?.[reportKey(result.uid, categoryIndex)] ?? []).includes(
+                        me.uid,
+                      ),
+                  );
+                  return (
+                    <div
+                      key={`${result.uid}-${result.category}-${index}`}
+                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] hover:bg-muted/30"
                     >
-                      {result.answer || "—"}
-                    </span>
-                    <span
-                      className={cn(
-                        "w-8 shrink-0 text-right font-mono font-bold",
-                        result.status === "valid" && "text-arena-emerald",
-                        result.status === "dup" && "text-arena-amber",
-                        result.status === "invalid" && "text-arena-red",
-                      )}
-                    >
-                      +{result.points}
-                    </span>
-                    {result.status === "dup" ? (
-                      <span className="rounded bg-arena-amber/15 px-1 font-mono text-[8px] uppercase text-arena-amber">
-                        repetida
+                      <Avatar
+                        avatar={room.players?.[result.uid]?.avatar ?? "🦊"}
+                        name={result.name}
+                        size={20}
+                      />
+                      <span className="w-16 shrink-0 truncate font-medium">{result.name}</span>
+                      <span className="w-16 shrink-0 truncate text-muted-foreground">
+                        {result.category}
                       </span>
-                    ) : null}
-                    {result.status === "invalid" ? (
-                      <AlertCircle size={12} className="text-arena-red" />
-                    ) : null}
-                  </div>
-                ))}
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate",
+                          (result.status === "invalid" || result.status === "reported") &&
+                            "text-arena-red line-through",
+                        )}
+                      >
+                        {result.answer || "—"}
+                      </span>
+                      <span
+                        className={cn(
+                          "w-8 shrink-0 text-right font-mono font-bold",
+                          result.status === "valid" && "text-arena-emerald",
+                          result.status === "dup" && "text-arena-amber",
+                          (result.status === "invalid" || result.status === "reported") &&
+                            "text-arena-red",
+                        )}
+                      >
+                        +{result.points}
+                      </span>
+                      {result.status === "dup" ? (
+                        <span className="rounded bg-arena-amber/15 px-1 font-mono text-[8px] uppercase text-arena-amber">
+                          repetida
+                        </span>
+                      ) : null}
+                      {result.status === "reported" ? (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-arena-red/15 px-1 font-mono text-[8px] uppercase text-arena-red">
+                          <Ban size={8} />
+                          anulada
+                        </span>
+                      ) : null}
+                      {result.status === "invalid" ? (
+                        <AlertCircle size={12} className="text-arena-red" />
+                      ) : null}
+                      {result.reports && result.status !== "reported" ? (
+                        <span
+                          className="font-mono text-[9px] text-arena-amber"
+                          title="Denúncias / necessárias para anular"
+                        >
+                          {result.reports}/{result.needed}
+                        </span>
+                      ) : null}
+                      {reportable ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleReport(result, categoryIndex)}
+                          aria-pressed={iReported}
+                          aria-label={
+                            iReported
+                              ? `Desfazer denúncia de ${result.answer}`
+                              : `Denunciar a palavra ${result.answer}`
+                          }
+                          title={iReported ? "Desfazer denúncia" : "Denunciar palavra"}
+                          className={cn(
+                            "grid size-6 shrink-0 place-items-center rounded-md border transition-colors",
+                            iReported
+                              ? "border-arena-red/50 bg-arena-red/20 text-arena-red"
+                              : "border-border/60 text-muted-foreground hover:border-arena-red/40 hover:text-arena-red",
+                          )}
+                        >
+                          <Flag size={11} className={iReported ? "fill-current" : undefined} />
+                        </button>
+                      ) : (
+                        <span className="size-6 shrink-0" aria-hidden="true" />
+                      )}
+                    </div>
+                  );
+                })}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">

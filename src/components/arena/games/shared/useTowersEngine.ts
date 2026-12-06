@@ -1,18 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  TOWERS_COLS,
-  TOWERS_FALL_MS,
-  TOWERS_SOFT_MS,
-  SHAPES,
-  cellsFromFlat,
-  collides,
-  landingY,
-  settleTowers,
-  shapeAt,
-  towerHeightFromFlat,
-} from "@/lib/arena/towers";
+import { useCallback, useEffect, useRef } from "react";
+import { shapeAt } from "@/lib/arena/towers";
+import { TowersSim, type TowersLiveView } from "@/lib/arena/towersSim";
 
 /* --------------------------------- Som ----------------------------------- */
 
@@ -96,28 +86,28 @@ function sfx(): TowersSound {
 export interface TowersEngineInit {
   /** Índice na sequência de peças (quantas já foram usadas). */
   placed: number;
-  /** Peças sobreviventes, vetor achatado [forma, rot, x, y, ...]. */
+  /** Peças da torre, vetor achatado [id, forma, ângulo, x, y, ...]. */
   flat: number[];
 }
 
+/**
+ * Evento publicável do motor. Sai em três situações:
+ *  - uma peça travou (`placed` aumenta);
+ *  - peças caíram no vazio (`fell` > 0, pode ser depois de travar);
+ *  - a torre ficou quieta depois de mudar (`settled`): é o estado final
+ *    confiável — corrida e maratona só contam altura nesse momento.
+ */
 export interface TowersLockResult {
   flat: number[];
   height: number;
-  /** Peças que caíram/desabaram com este lance. */
+  /** Peças perdidas no vazio desde o evento anterior. */
   fell: number;
-  /** Índice após o lance. */
+  /** Quantas peças já foram usadas (travadas ou perdidas). */
   placed: number;
-  /** true quando a peça inteira caiu no vazio (fora da plataforma). */
+  /** A peça que acabou de travar caiu direto no vazio. */
   void: boolean;
-}
-
-export interface TowersPieceView {
-  s: number;
-  r: number;
-  x: number;
-  /** Posição vertical suavizada (pode ser fracionária enquanto cai). */
-  floatY: number;
-  rest: number | null;
+  /** A torre está parada: altura e posições são definitivas. */
+  settled: boolean;
 }
 
 export interface UseTowersEngineInput {
@@ -129,18 +119,15 @@ export interface UseTowersEngineInput {
   init: TowersEngineInit;
   /** Muda → o motor reinicia a partir do `init` (nova rodada/duelo). */
   resetKey: string;
-  /** Chamado a cada peça travada. Retorne false para parar de spawnar. */
+  /** Chamado a cada evento. Retorne false para parar de gerar peças. */
   onLock: (result: TowersLockResult) => boolean | void;
 }
 
-const X_MIN = -3;
-const X_MAX = TOWERS_COLS + 2;
-
 /**
- * Motor local da torre: cuida da peça caindo (queda contínua, mover,
- * girar, descida rápida) e chama `onLock` com o resultado assentado pela
- * física. Só quem joga roda o motor — os demais vêem a torre crescer pelo
- * estado compartilhado, como na sinuca.
+ * Motor local da torre: roda a física (matter-js, em `towersSim.ts`) num
+ * loop de requestAnimationFrame, guia a peça controlada e avisa o jogo
+ * quando algo precisa ser publicado. Só quem joga roda o motor — os demais
+ * veem a torre pelo estado compartilhado, como na sinuca.
  */
 export function useTowersEngine({
   active,
@@ -149,21 +136,16 @@ export function useTowersEngine({
   resetKey,
   onLock,
 }: UseTowersEngineInput) {
-  const [pieceView, setPieceView] = useState<TowersPieceView | null>(null);
-
+  const simRef = useRef<TowersSim | null>(null);
   const activeRef = useRef(active);
   const seedRef = useRef(seed);
   const initRef = useRef(init);
   const onLockRef = useRef(onLock);
-
-  const flatRef = useRef<number[]>([]);
   const placedRef = useRef(0);
-  const pieceRef = useRef<{ s: number; r: number; x: number; y: number } | null>(null);
-  const accRef = useRef(0);
-  const softRef = useRef(false);
+  /** onLock mandou parar: não nasce mais peça até o próximo reset. */
+  const stoppedRef = useRef(false);
 
-  // Mantém os refs "ultimo valor" sempre frescos (padrão latest-ref:
-  // efeito sem dependências roda após cada render, sem ler ref no render).
+  // Mantém os refs "último valor" sempre frescos.
   useEffect(() => {
     activeRef.current = active;
     seedRef.current = seed;
@@ -171,181 +153,108 @@ export function useTowersEngine({
     onLockRef.current = onLock;
   });
 
-  const spawnNext = useCallback(() => {
-    const shape = shapeAt(seedRef.current, placedRef.current);
-    const cells = cellsFromFlat(flatRef.current);
-    const top = towerHeightFromFlat(flatRef.current);
-    const width = Math.max(...SHAPES[shape][0].map(([cx]) => cx)) + 1;
-    const x = Math.max(X_MIN, Math.min(X_MAX, Math.floor((TOWERS_COLS - width) / 2)));
-    let y = Math.max(top + 5, 12);
-    while (y < 80 && collides(cells, shape, 0, x, y)) y += 2;
-    pieceRef.current = { s: shape, r: 0, x, y };
-    accRef.current = 0;
+  const getSim = useCallback((): TowersSim => {
+    if (!simRef.current) simRef.current = new TowersSim();
+    return simRef.current;
   }, []);
 
   /** Retoma do snapshot oficial (início de rodada ou ressincronização). */
   const resync = useCallback(() => {
-    flatRef.current = [...initRef.current.flat];
+    const sim = getSim();
+    sim.load(initRef.current.flat);
     placedRef.current = initRef.current.placed;
-    pieceRef.current = null;
-    accRef.current = 0;
-    setPieceView(null);
-    if (activeRef.current) spawnNext();
-  }, [spawnNext]);
+    stoppedRef.current = false;
+  }, [getSim]);
 
-  // Reinicia quando a rodada/duelo muda ou quando o jogador vira ativo.
+  // Reinicia quando a rodada/duelo muda (e na montagem).
   useEffect(() => {
     resync();
   }, [resetKey]);
 
+  // Libera a memória do mundo físico ao desmontar.
+  useEffect(
+    () => () => {
+      simRef.current?.destroy();
+      simRef.current = null;
+    },
+    [],
+  );
+
+  // Perdeu a vez (rodada acabou, eliminado...): some a peça solta.
   useEffect(() => {
-    if (active && !pieceRef.current) {
-      spawnNext();
-    }
-    if (!active) {
-      pieceRef.current = null;
-      setPieceView(null);
-    }
-  }, [active, spawnNext]);
+    if (!active) simRef.current?.dropActive();
+  }, [active]);
 
-  const lockPiece = useCallback(() => {
-    const piece = pieceRef.current;
-    if (!piece) return;
-    const cells = cellsFromFlat(flatRef.current);
-    const rest = landingY(cells, piece.s, piece.r, piece.x);
-
-    if (rest === null) {
-      // sem apoio nenhum embaixo: a peça se perde no vazio
-      sfx().whoosh();
-      const height = towerHeightFromFlat(flatRef.current);
-      const keep = onLockRef.current({
-        flat: flatRef.current,
-        height,
-        fell: 1,
-        placed: placedRef.current + 1,
-        void: true,
-      });
-      placedRef.current += 1;
-      if (keep === false) {
-        pieceRef.current = null;
-        setPieceView(null);
-        return;
-      }
-      spawnNext();
-      return;
-    }
-
-    const settled = settleTowers(flatRef.current, {
-      shape: piece.s,
-      rot: piece.r,
-      x: piece.x,
-      y: rest,
-    });
-    if (settled.fell > 0) sfx().crash();
-    else sfx().thunk();
-
-    const keep = onLockRef.current({
-      flat: settled.flat,
-      height: settled.height,
-      fell: settled.fell,
-      placed: placedRef.current + 1,
-      void: false,
-    });
-    flatRef.current = settled.flat;
-    placedRef.current += 1;
-    if (keep === false) {
-      pieceRef.current = null;
-      setPieceView(null);
-      return;
-    }
-    spawnNext();
-  }, [spawnNext]);
-
-  // Loop de queda (requestAnimationFrame).
+  // Loop principal: física + nascimento de peças + eventos.
   useEffect(() => {
     let raf = 0;
     let last = performance.now();
-    const frame = (now: number) => {
-      const dt = Math.min(120, now - last);
-      last = now;
-      const piece = pieceRef.current;
-      if (activeRef.current && piece) {
-        accRef.current += dt;
-        const interval = softRef.current ? TOWERS_SOFT_MS : TOWERS_FALL_MS;
-        let locked = false;
-        let guard = 0;
-        while (accRef.current >= interval && guard++ < 40) {
-          accRef.current -= interval;
-          const cells = cellsFromFlat(flatRef.current);
-          const rest = landingY(cells, piece.s, piece.r, piece.x);
-          if (rest === null) {
-            piece.y -= 1;
-            if (piece.y < -8) {
-              lockPiece();
-              locked = true;
-              break;
-            }
-          } else if (piece.y - 1 >= rest) {
-            piece.y -= 1;
-          } else {
-            lockPiece();
-            locked = true;
-            break;
-          }
-        }
-        if (!locked && pieceRef.current) {
-          const current = pieceRef.current;
-          const cells = cellsFromFlat(flatRef.current);
-          const rest = landingY(cells, current.s, current.r, current.x);
-          const progress = Math.min(1, accRef.current / interval);
-          setPieceView({
-            s: current.s,
-            r: current.r,
-            x: current.x,
-            floatY: current.y - (1 - progress),
-            rest,
-          });
-        }
+    const emit = (settled: boolean, voidPiece: boolean) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const keep = onLockRef.current({
+        flat: sim.snapshot(),
+        height: sim.height(),
+        fell: sim.takeLost(),
+        placed: placedRef.current,
+        void: voidPiece,
+        settled,
+      });
+      if (keep === false) {
+        stoppedRef.current = true;
+        sim.dropActive();
       }
+    };
+    const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
+      const dt = now - last;
+      last = now;
+      const sim = simRef.current;
+      if (!sim) return;
+
+      // nasce a próxima peça
+      if (activeRef.current && !stoppedRef.current && sim.readyToSpawn()) {
+        const index = placedRef.current;
+        sim.spawn(index, shapeAt(seedRef.current, index));
+      }
+
+      if (!sim.busy()) return;
+      const events = sim.advance(dt);
+
+      if (events.locked) {
+        placedRef.current += 1;
+        if (events.lockedVoid) sfx().whoosh();
+        else sfx().thunk();
+      }
+      if (events.lost > 0 && !events.lockedVoid) sfx().crash();
+
+      if (events.locked || events.lost > 0 || events.settled) {
+        emit(events.settled, events.lockedVoid);
+      }
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [lockPiece]);
+  }, []);
 
   const move = useCallback((dx: number) => {
-    const piece = pieceRef.current;
-    if (!piece || !activeRef.current) return;
-    const nx = piece.x + dx;
-    if (nx < X_MIN || nx > X_MAX) return;
-    const cells = cellsFromFlat(flatRef.current);
-    if (collides(cells, piece.s, piece.r, nx, piece.y)) return;
-    piece.x = nx;
+    if (activeRef.current) simRef.current?.move(dx);
   }, []);
 
   const rotate = useCallback((dir: 1 | -1) => {
-    const piece = pieceRef.current;
-    if (!piece || !activeRef.current) return;
-    const nr = (piece.r + dir + 4) % 4;
-    const cells = cellsFromFlat(flatRef.current);
-    for (const kick of [0, -1, 1, -2, 2]) {
-      const nx = piece.x + kick;
-      if (nx < X_MIN || nx > X_MAX) continue;
-      if (!collides(cells, piece.s, nr, nx, piece.y)) {
-        piece.r = nr;
-        piece.x = nx;
-        return;
-      }
-    }
+    if (activeRef.current) simRef.current?.rotate(dir);
   }, []);
 
   const setSoftDrop = useCallback((on: boolean) => {
-    softRef.current = on;
+    simRef.current?.setSoftDrop(on);
+  }, []);
+
+  /** Visão ao vivo (peças + peça controlada) para o canvas desenhar. */
+  const getView = useCallback((): TowersLiveView | null => {
+    return simRef.current ? simRef.current.view() : null;
   }, []);
 
   return {
-    /** Peça caindo (posição suavizada) ou null quando não há peça ativa. */
-    pieceView,
+    getView,
     move,
     rotate,
     setSoftDrop,

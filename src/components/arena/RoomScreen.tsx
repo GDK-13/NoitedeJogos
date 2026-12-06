@@ -21,6 +21,8 @@ import { toast } from "sonner";
 import type {
   AdedonhaMatch,
   BattleshipMatch,
+  CrosswordMatch,
+  DominoMatch,
   ForcaMatch,
   MatchResult,
   MatchState,
@@ -59,6 +61,8 @@ import { SudokuGame } from "./games/SudokuGame";
 import { WordSearchGame } from "./games/WordSearchGame";
 import { SinucaGame } from "./games/SinucaGame";
 import { TowersGame } from "./games/TowersGame";
+import { DominoGame } from "./games/DominoGame";
+import { CrosswordGame } from "./games/CrosswordGame";
 import { RoomConfigDialog, type RoomConfigInput } from "./RoomConfigDialog";
 import { roomFormatLabel, towersModeLabel } from "./GameConfigFields";
 import { cn } from "@/lib/utils";
@@ -910,6 +914,28 @@ function GameView({
           spectator={spectator}
           updateMatch={castUpdater<TowersMatch>(onUpdateMatch)}
           finishRoom={castFinisher<TowersMatch>(onFinishRoom)}
+        />
+      );
+    case "domino":
+      return (
+        <DominoGame
+          room={room}
+          match={match}
+          me={me}
+          spectator={spectator}
+          updateMatch={castUpdater<DominoMatch>(onUpdateMatch)}
+          finishRoom={castFinisher<DominoMatch>(onFinishRoom)}
+        />
+      );
+    case "cruzadas":
+      return (
+        <CrosswordGame
+          room={room}
+          match={match}
+          me={me}
+          spectator={spectator}
+          updateMatch={castUpdater<CrosswordMatch>(onUpdateMatch)}
+          finishRoom={castFinisher<CrosswordMatch>(onFinishRoom)}
         />
       );
     default:

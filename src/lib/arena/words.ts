@@ -1,5 +1,24 @@
 /* Palavras e temas em português (sem acentos) usados nos jogos. */
 
+/* Termo — duas bases de palavras:
+ *
+ *  - TERMO_WORDS (abaixo): a base curada original (~750 palavras comuns).
+ *  - wordlists/termo-respostas.json: respostas extras importadas de listas
+ *    de frequência (palavras COMUNS — só podem ser a palavra secreta
+ *    palavras que as pessoas conhecem).
+ *  - wordlists/termo-validos.json: dicionário completo de tentativas
+ *    válidas (palavras raras contam como tentativa).
+ *
+ *  Para importar mais palavras (de um .txt ou de uma URL), rode:
+ *
+ *      node scripts/importar-palavras.mjs comuns     arquivo-ou-url
+ *      node scripts/importar-palavras.mjs dicionario arquivo-ou-url
+ *
+ *  Detalhes e exemplos no cabeçalho de scripts/importar-palavras.mjs. */
+
+import TERMO_EXTRA_ANSWERS from "./wordlists/termo-respostas.json";
+import TERMO_EXTRA_VALID from "./wordlists/termo-validos.json";
+
 export const TERMO_WORDS = [
   "abalo", "abril", "abrir", "acaso", "aceno", "achar", "acido", "acima", "adiar",
   "adubo", "afeto", "agora", "aguas", "agudo", "ainda", "ajuda", "alado", "almas",
@@ -244,15 +263,26 @@ export function shuffle<T>(arr: readonly T[]): T[] {
   return copy;
 }
 
-export function randomTermoWord(): string {
-  return pickRandom(TERMO_WORDS);
-}
+/** Palavras que podem ser a palavra secreta: base curada + comuns importadas. */
+export const TERMO_ANSWERS: string[] = Array.from(
+  new Set([...TERMO_WORDS, ...(TERMO_EXTRA_ANSWERS as string[])]),
+);
 
-const TERMO_WORD_SET: Set<string> = new Set(TERMO_WORDS);
+/** Todas as tentativas aceitas: respostas + dicionário importado. */
+const TERMO_VALID_SET: Set<string> = new Set([
+  ...TERMO_ANSWERS,
+  ...(TERMO_EXTRA_VALID as string[]),
+]);
 
 /** A tentativa do Termo precisa ser uma palavra de 5 letras que existe. */
 export function isValidTermoGuess(guess: string): boolean {
-  return TERMO_WORD_SET.has(normalize(guess));
+  return TERMO_VALID_SET.has(normalize(guess));
+}
+
+/** Sorteia a palavra secreta do Termo (só palavras comuns — o dicionário
+ *  completo de tentativas fica no isValidTermoGuess). */
+export function randomTermoWord(): string {
+  return pickRandom(TERMO_ANSWERS);
 }
 
 /** Sorteia uma palavra da forca que ainda não foi usada nesta partida. */

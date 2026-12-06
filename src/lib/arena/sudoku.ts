@@ -4,6 +4,33 @@ export interface SudokuPuzzle {
   givens: number;
 }
 
+export type SudokuDifficulty = "facil" | "medio" | "dificil";
+
+/** Dados (números pré-preenchidos) por dificuldade. */
+export const SUDOKU_GIVENS: Record<SudokuDifficulty, number> = {
+  facil: 38,
+  medio: 33,
+  dificil: 28,
+};
+
+/** Cronômetro da partida por dificuldade (em segundos): Fácil 4 min,
+ *  Médio 6 min, Difícil 7 min. */
+export const SUDOKU_SECONDS: Record<SudokuDifficulty, number> = {
+  facil: 4 * 60,
+  medio: 6 * 60,
+  dificil: 7 * 60,
+};
+
+export const SUDOKU_DIFFICULTY_LABEL: Record<SudokuDifficulty, string> = {
+  facil: "Fácil",
+  medio: "Médio",
+  dificil: "Difícil",
+};
+
+export function sudokuSeconds(difficulty: SudokuDifficulty | undefined): number {
+  return SUDOKU_SECONDS[difficulty ?? "medio"] ?? SUDOKU_SECONDS.medio;
+}
+
 const ROW = (i: number) => Math.floor(i / 9);
 const COL = (i: number) => i % 9;
 const BOX = (i: number) => Math.floor(ROW(i) / 3) * 3 + Math.floor(COL(i) / 3);

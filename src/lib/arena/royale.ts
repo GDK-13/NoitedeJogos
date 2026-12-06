@@ -37,14 +37,18 @@ export function currentPair(stage: DuelStage): [string, string] | null {
  */
 export function advanceStage(
   stage: DuelStage,
-  winner: string | null,
+  winner: string | null | undefined,
 ): DuelStage | null {
+  // O Firebase descarta `winnerId: null` ao gravar — o valor volta como
+  // `undefined`. Normaliza para null senão o empate não avança a chave
+  // (o duelo congelava com o tabuleiro cheio).
+  const win = winner ?? null;
   const queue = stage.queue ?? [];
   if (queue.length < 2) return null;
   const [a, b] = queue;
-  if (winner !== null && winner !== a && winner !== b) return null;
+  if (win !== null && win !== a && win !== b) return null;
 
-  if (winner === null) {
+  if (win === null) {
     return {
       ...stage,
       queue: [b, a, ...queue.slice(2)],
@@ -52,13 +56,13 @@ export function advanceStage(
     };
   }
 
-  const loser = winner === a ? b : a;
+  const loser = win === a ? b : a;
   return {
     ...stage,
-    queue: [winner, ...queue.slice(2)],
+    queue: [win, ...queue.slice(2)],
     eliminated: [...(stage.eliminated ?? []), loser],
     duelCount: (stage.duelCount ?? 1) + 1,
-    duelWinners: [...(stage.duelWinners ?? []), winner],
+    duelWinners: [...(stage.duelWinners ?? []), win],
   };
 }
 

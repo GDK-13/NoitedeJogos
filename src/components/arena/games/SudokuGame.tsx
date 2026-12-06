@@ -6,13 +6,13 @@ import type { MatchResult, Room, RoomPlayer, SudokuMatch } from "@/lib/arena/typ
 import { ranksFromScores } from "@/lib/arena/elo";
 import { serverNow } from "@/lib/arena/firebase";
 import { generateSudoku } from "@/lib/arena/sudoku";
+import { SUDOKU_DIFFICULTY_LABEL, SUDOKU_GIVENS, sudokuSeconds } from "@/lib/arena/sudoku";
 import { eliminateBottom, royaleDone, royaleRanking } from "@/lib/arena/royale";
 import { SudokuGrid, NumberPad, useSudokuKeyboard, countUsed } from "./shared/SudokuGrid";
 import { Avatar } from "../Avatar";
 import { Timer } from "../Timer";
 import { cn } from "@/lib/utils";
 
-const ROUND_MS = 300_000;
 const ROYALE_MAX_ROUNDS = 5;
 
 export function SudokuGame({
@@ -158,7 +158,7 @@ export function SudokuGame({
       return;
     }
     const difficulty = current.difficulty ?? "medio";
-    const givens = difficulty === "dificil" ? 28 : difficulty === "medio" ? 33 : 38;
+    const givens = SUDOKU_GIVENS[difficulty] ?? SUDOKU_GIVENS.medio;
     const { puzzle, solution } = generateSudoku(givens);
     const survivors = uids.filter((uid) => !nextEliminated.includes(uid));
     await updateMatch((m) => {
@@ -179,7 +179,7 @@ export function SudokuGame({
         scores: Object.fromEntries(
           survivors.map((uid) => [uid, m.scores?.[uid] ?? 0]),
         ),
-        endsAt: Date.now() + ROUND_MS,
+        endsAt: Date.now() + sudokuSeconds(difficulty) * 1000,
         phase: "playing",
       } satisfies SudokuMatch;
     });
@@ -207,7 +207,9 @@ export function SudokuGame({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full border border-arena-violet/30 bg-arena-violet/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-arena-violet">
-            {royale ? `Battle Royale · desafio ${match.royaleRound ?? 1}` : `Sudoku · ${match.givens} dadas`}
+            {royale
+              ? `Battle Royale · desafio ${match.royaleRound ?? 1} · ${SUDOKU_DIFFICULTY_LABEL[match.difficulty ?? "medio"]}`
+              : `Sudoku · ${SUDOKU_DIFFICULTY_LABEL[match.difficulty ?? "medio"]} · ${Math.round(sudokuSeconds(match.difficulty) / 60)} min`}
           </span>
           {spectator ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-arena-teal/30 bg-arena-teal/10 px-2 py-1 text-[10px] text-arena-teal">

@@ -1,6 +1,8 @@
 import type {
   AdedonhaMatch,
   BattleshipMatch,
+  CrosswordMatch,
+  DominoMatch,
   ForcaMatch,
   GameKey,
   GameSettings,
@@ -14,7 +16,14 @@ import type {
   VelhaMatch,
   WordSearchMatch,
 } from "./types";
-import { generateSudoku } from "./sudoku";
+import { generateSudoku, SUDOKU_GIVENS, sudokuSeconds } from "./sudoku";
+import {
+  CROSSWORD_COUNT,
+  crosswordSeconds,
+  flatGrid,
+  generateCrossword,
+} from "./crossword";
+import { dealDomino } from "./domino";
 import { generateWordSearch } from "./wordsearch";
 import {
   randomAdedonhaCategories,
@@ -45,6 +54,8 @@ export const ROUND_SECONDS: Record<GameKey, number> = {
   cacapalavras: 180,
   sinuca: 0,
   towers: 120,
+  domino: 0,
+  cruzadas: 420,
 };
 
 function orderedPlayers(players: RoomPlayer[]): RoomPlayer[] {
@@ -64,7 +75,8 @@ export function createMatch(
   // mata-mata é uma escolha (format "matamata") porque o padrão é todo
   // mundo empilhando ao mesmo tempo.
   const stage =
-    ((game === "velha" || game === "batalha" || game === "sinuca") && uids.length > 2) ||
+    ((game === "velha" || game === "batalha" || game === "sinuca" || game === "domino") &&
+      uids.length > 2) ||
     (game === "towers" && !royale && settings.format === "matamata" && uids.length > 2)
       ? createStage(uids)
       : null;
@@ -162,7 +174,7 @@ export function createMatch(
     }
     case "sudoku": {
       const difficulty = settings.difficulty ?? "medio";
-      const givens = difficulty === "dificil" ? 28 : difficulty === "medio" ? 33 : 38;
+      const givens = SUDOKU_GIVENS[difficulty] ?? SUDOKU_GIVENS.medio;
       const { puzzle, solution } = generateSudoku(givens);
       const match: SudokuMatch = {
         game: "sudoku",
@@ -176,7 +188,9 @@ export function createMatch(
           ]),
         ),
         scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
-        endsAt: now + (settings.timer ?? ROUND_SECONDS.sudoku) * 1000,
+        // O cronômetro acompanha a dificuldade: Fácil 4 min, Médio 6 min,
+        // Difícil 7 min.
+        endsAt: now + sudokuSeconds(difficulty) * 1000,
         phase: "playing",
         ...(royale ? { royale: true, eliminated: [] as string[] } : {}),
         ...(royale ? { royaleRound: 1 } : {}),
@@ -247,6 +261,53 @@ export function createMatch(
         scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
         ...(royale ? { royale: true, eliminated: [] as string[], royaleRound: 1 } : {}),
         stage,
+      };
+      return match;
+    }
+    case "domino": {
+      // Dominó de arrastar: sempre 1x1 (mata-mata com 3+).
+      const players = duelUids.length >= 2 ? duelUids : uids;
+      const deal = dealDomino(players);
+      const match: DominoMatch = {
+        game: "domino",
+        phase: "playing",
+        hands: deal.hands,
+        boneyard: deal.boneyard,
+        moves: [],
+        leftEnd: -1,
+        rightEnd: -1,
+        turn: deal.starter,
+        starter: deal.starter,
+        openingTile: deal.openingTile,
+        passedInRow: 0,
+        winnerId: null,
+        blocked: false,
+        message: `${ordered.find((p) => p.uid === deal.starter)?.name ?? "Jogador"} tem a maior carroça e abre o jogo.`,
+        scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
+        stage,
+      };
+      return match;
+    }
+    case "cruzadas": {
+      const difficulty = settings.difficulty ?? "medio";
+      const { grid, words } = generateCrossword(difficulty, CROSSWORD_COUNT[difficulty]);
+      const flat = flatGrid(grid);
+      const match: CrosswordMatch = {
+        game: "cruzadas",
+        phase: "playing",
+        grid,
+        words,
+        players: Object.fromEntries(
+          uids.map((uid) => [
+            uid,
+            { grid: [...flat], solved: [], score: 0, finishedAt: null },
+          ]),
+        ),
+        scores: Object.fromEntries(uids.map((uid) => [uid, 0])),
+        // O cronômetro acompanha a dificuldade: Fácil 5 min, Médio 7, Difícil 9.
+        endsAt: now + crosswordSeconds(difficulty) * 1000,
+        difficulty,
+        ...(royale ? { royale: true, eliminated: [] as string[], royaleRound: 1 } : {}),
       };
       return match;
     }

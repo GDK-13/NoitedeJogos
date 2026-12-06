@@ -10,6 +10,8 @@ import {
   Skull,
   Sparkles,
   Blocks,
+  Dices,
+  BookOpen,
   type LucideIcon,
 } from "lucide-react";
 import type { GameKey } from "@/lib/arena/types";
@@ -24,6 +26,8 @@ export const GAME_ICONS: Record<GameKey, LucideIcon> = {
   cacapalavras: ScanSearch,
   sinuca: CircleDot,
   towers: Blocks,
+  domino: Dices,
+  cruzadas: BookOpen,
 };
 
 export function GameIcon({
